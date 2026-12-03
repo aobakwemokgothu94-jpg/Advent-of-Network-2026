@@ -1,0 +1,101 @@
+# Day 3: The Empty Screen in the Kitchen — Walkthrough & Writeup
+
+* **Event:** PingMyNetwork — Advent of Networking 2026
+* **Topic:** IPv4 Addressing & IP Address Conflicts
+* **Flag:** `PMN{ONE_ADDRESS_ONE_DEVICE}`
+
+---
+
+## 📖 Scenario Overview
+Every morning at **8:00 AM**, the Kitchen's order screen (`st-nic.local/orders.html`) stops receiving new orders and goes blank, even though its network configuration appears normal. Our goal is to investigate the network, identify why connectivity drops at 8:00 AM, and restore reliable access to the Kitchen screen.
+
+---
+
+## 🔍 Step-by-Step Walkthrough
+
+### 1. Checking the Orders Page
+Inspecting the active orders on `st-nic.local/orders.html` reveals an incoming order (`#1045`) for `2 Pancakes, 1 Omelette, 2 Coffees` served at `8:15 am`.
+* **Question:** *What is the number of the table that ordered the pancakes?*
+* **Answer:** `4`
+
+---
+
+### 2. Checking the Address of Kitchen
+On the **Kitchen** PC, we open **Command Prompt** and inspect its network configuration:
+```cmd
+ipconfig
+```
+**Output:**
+```text
+Ethernet adapter Ethernet:
+   Connection-specific DNS Suffix  . :
+   Link-local IPv6 Address . . . . . : fe80::4a51:59ff:fe34:7870%2
+   IPv4 Address. . . . . . . . . . . : 10.0.10.22
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 10.0.10.1
+```
+* **Question:** *What is the IPv4 address of Kitchen?*
+* **Answer:** `10.0.10.22`
+
+---
+
+### 3. Testing Reachability with Ping
+To test whether another host is hijacking the Kitchen PC's address, we shut down the **Kitchen** computer, switch to the **Bar PC**, and ping `10.0.10.22`:
+```cmd
+ping 10.0.10.22
+```
+**Output:**
+```text
+Reply from 10.0.10.22: bytes=32 time<1ms TTL=128
+Reply from 10.0.10.22: bytes=32 time<1ms TTL=128
+Reply from 10.0.10.22: bytes=32 time<1ms TTL=128
+Reply from 10.0.10.22: bytes=32 time<1ms TTL=128
+
+Ping statistics for 10.0.10.22:
+    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)
+```
+Even though the Kitchen PC is powered off, **4 packets are received**. This proves a second device on the subnet is configured with the exact same IPv4 address.
+* **Question:** *How many packets are received?*
+* **Answer:** `4`
+* **Question:** *Kitchen is off, and 10.0.10.22 still answers. How many devices use this address?*
+* **Answer:** `2`
+
+---
+
+### 4. Finding the Rogue Device in the Lobby
+Heading to the lobby, Daisy Bell mentions she turns on the **Lobby-TV** every morning at **8:00 AM** to display the advent calendar. Opening **Lobby-TV** and running `ipconfig` confirms the conflict:
+```cmd
+ipconfig
+```
+**Output:**
+```text
+Ethernet adapter Ethernet:
+   IPv4 Address. . . . . . . . . . . : 10.0.10.22
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 10.0.10.1
+```
+Sam had accidentally assigned the Kitchen's IP address (`10.0.10.22`) to the Lobby-TV instead of the address written on the sticker behind the TV (`10.0.10.13`).
+* **Question:** *What is the IPv4 address of the Lobby-TV?*
+* **Answer:** `10.0.10.22`
+* **Question:** *Which device has the same address as Kitchen?*
+* **Answer:** `Lobby-TV`
+
+---
+
+### 5. Remediation & Verification
+To resolve the IP address conflict:
+1. On **Lobby-TV**, navigate to **Settings → Network & internet → Ethernet**.
+2. Click **Edit** next to **IP assignment** and change the manual IPv4 address from `10.0.10.22` to **`10.0.10.13`** (Subnet mask: `255.255.255.0`, Gateway: `10.0.10.1`, DNS: `10.0.30.10`).
+3. Power the **Kitchen** PC back on, open **Command Prompt**, and verify connectivity to the Lobby-TV's new address:
+   ```cmd
+   ping 10.0.10.13
+   ```
+4. Once verified, the Kitchen Orders screen comes back online and displays the completion flag.
+* **Question:** *Enter the flag of the lab below.*
+* **Answer:** `PMN{ONE_ADDRESS_ONE_DEVICE}`
+
+---
+
+## 💡 Key Takeaways
+* **IP Address Conflict:** Every device on the same local network (subnet) must have a **unique IPv4 address**. When two hosts share an IP, switches and ARP tables route packets unpredictably, breaking connectivity for one or both devices.
+* **Diagnostic Workflow:** Using `ipconfig` to verify local interface settings, powering down a suspect host, and running `ping` from another node is a quick, reliable way to detect duplicate IPs on a LAN.
