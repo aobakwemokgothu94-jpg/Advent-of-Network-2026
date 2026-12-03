@@ -1,0 +1,83 @@
+# Day 1: The Queue at the Reception — Lab Walkthrough & Documentation
+
+## Overview
+* **Challenge:** Advent of Networking 2026 — Day 1 (*The Queue at the Reception*)
+* **Host Platform:** PingMyNetwork (`pingmynetwork.com`)
+* **Objective:** Troubleshoot why the Reception PC cannot access the internal staff portal (`st-nic.local`), diagnose Layer 1 physical link loss via `ipconfig` and Cisco IOS switch interface status checks on `SW-LOBBY`, restore the physical Ethernet connection, and verify application access.
+
+---
+
+## Network Topology & Physical Connection Reference
+
+| Source Device | Source Interface | Destination Device | Destination Interface | Initial Link State | Resolved Link State |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Reception PC** | `F0` (FastEthernet0) | **SW-LOBBY** (Lobby Switch) | `Fa0/2` (`F0/2`) | Disconnected (`notconnect`) | Connected (`connected`) |
+
+---
+
+## Step-by-Step Execution & Findings
+
+### 1. Initial Symptom & Browser Error Diagnosis
+* **Action:** Opened Google Chrome on the Reception PC and navigated to `http://st-nic.local`.
+* **Result:** The browser failed to reach the internal hotel web server and displayed an offline error page.
+* **Error Title Observed:** `No internet`
+
+### 2. Local Network Adapter Check (`ipconfig`)
+* **Action:** Opened Command Prompt on the Reception PC and executed `ipconfig`.
+* **Command Output Analysis:**
+  ```text
+  Ethernet adapter Ethernet0:
+
+     Media State . . . . . . . . . . . : Media disconnected
+  ```
+* **Root Cause:** `Media disconnected` indicates a Layer 1 (Physical Layer) issue—the network interface card (NIC) is detecting no electrical/link signal from the switch port (`SW-LOBBY`) after the reception desk was shifted while moving the lobby Christmas tree.
+
+### 3. Switch Port Inspection (`SW-LOBBY` CLI)
+* **Action:** Opened the lobby topology map, accessed **SW-LOBBY**, entered privileged EXEC mode, and checked interface statuses:
+  ```text
+  Switch> enable
+  Password: ******** (JingleBells)
+  SW-LOBBY# show interfaces status
+  ```
+* **Findings:**
+  * **Port Name:** `Reception`
+  * **Switch Interface:** `Fa0/2` (`F0/2`)
+  * **Port Status:** `notconnect`
+
+### 4. Physical Layer (Layer 1) Remediation
+* **Action:** Selected the **Reception PC** on the lobby topology map, selected the Ethernet cable tool, connected interface **`F0`** on the Reception PC to interface **`F0/2`** (FastEthernet) on **`SW-LOBBY`**, and restored the physical link.
+
+### 5. Application & Portal Verification (`st-nic.local`)
+* **Web Portal Check:** Opened Google Chrome on the Reception PC in full screen and navigated to `http://st-nic.local`.
+  * **Arrivals Page Check:** Located guest **Mr. Watanabe** on the Arrivals list and confirmed his assigned room is **Room `102`**.
+  * **Team Page Flag Retrieval:** Opened the site navigation menu (`≡`), navigated to the **Team** page (`st-nic.local/team.html`), and retrieved Daisy Bell's completion flag (`<PMN{...}>`).
+
+---
+
+## Lab Questions & Verified Answers Summary
+
+| Section | Question | Verified Answer |
+| :--- | :--- | :--- |
+| **1. Daisy Bell at the Reception** | Chrome shows an error page. What is its title, in big letters? | `No internet` |
+| **1. Daisy Bell at the Reception** | What does the line `Media State` show? | `Media disconnected` |
+| **2. The Cable Behind the Desk** | Which port has the name `Reception`? | `Fa0/2` |
+| **2. The Cable Behind the Desk** | What is the status of this port? | `notconnect` |
+| **2. The Cable Behind the Desk** | Which room is for Mr. Watanabe? | `102` |
+| **2. The Cable Behind the Desk** | Open the Team page, find the flag in the note | `<PMN{...}>` *(insert captured flag)* |
+
+---
+
+## Screenshot Previews & Evidence Log
+
+1. **`01_reception_chrome_no_internet.png` — Initial Browser Failure**
+   * *Preview Description:* Google Chrome on the Reception PC failing to load `st-nic.local` and displaying the error page titled **`No internet`**.
+2. **`02_reception_ipconfig_disconnected.png` — Layer 1 Link Loss Verification (`ipconfig`)**
+   * *Preview Description:* Windows Command Prompt on the Reception PC showing `Media State . . . . . . . . . . . : Media disconnected`.
+3. **`03_sw_lobby_show_interfaces_status.png` — Lobby Switch Port Status (`SW-LOBBY`)**
+   * *Preview Description:* Cisco IOS CLI output for `show interfaces status` showing port **`Fa0/2`** labeled **`Reception`** in the **`notconnect`** state.
+4. **`04_lobby_topology_cable_reconnected.png` — Physical Cable Reconnection**
+   * *Preview Description:* Lobby network topology map showing the Ethernet link reconnected between **Reception PC (`F0`)** and **SW-LOBBY (`F0/2`)**.
+5. **`05_st_nic_arrivals_mr_watanabe.png` — Staff Portal Arrivals Verification**
+   * *Preview Description:* Google Chrome loading `http://st-nic.local` and displaying **Mr. Watanabe** assigned to **Room `102`**.
+6. **`06_st_nic_team_daisy_note.png` — Team Page & Captured Flag (`st-nic.local/team.html`)**
+   * *Preview Description:* The *Notes* section on the Team page displaying Daisy Bell's thank-you note and completion flag.
