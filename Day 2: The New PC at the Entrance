@@ -1,0 +1,98 @@
+# Day 2: The New PC at the Entrance — Lab Walkthrough & Documentation
+
+## Overview
+* **Challenge:** Advent of Networking 2026 — Day 2 (*The New PC at the Entrance*)
+* **Host Platform:** PingMyNetwork (`pingmynetwork.com`)
+* **Objective:** Troubleshoot why the new Entrance PC cannot reach the internal staff web portal (`st-nic.local`), diagnose DHCP/APIPA addressing issues, compare network settings against a working baseline host (Reception PC), configure static IPv4 and DNS settings, and verify end-to-end connectivity and DNS resolution.
+
+---
+
+## Network Topology & Addressing Reference
+
+| Host / Node | IP Assignment | IPv4 Address | Subnet Mask | Default Gateway | Preferred DNS | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Entrance PC (Initial)** | Automatic (DHCP) | `169.254.51.85` | `255.255.0.0` | *(Blank)* | *(Blank)* | Failed (APIPA fallback) |
+| **Reception PC (Baseline)** | Static / Configured | `10.0.10.12` | `255.255.255.0` | `10.0.10.1` | `10.0.30.10` | Operational |
+| **Entrance PC (Resolved)** | Manual (Static) | `10.0.10.11` | `255.255.255.0` | `10.0.10.1` | `10.0.30.10` | Operational |
+
+---
+
+## Step-by-Step Execution & Findings
+
+### 1. Initial Symptom & Browser Error Diagnosis
+* **Action:** Opened Google Chrome on the Entrance PC and navigated to `http://st-nic.local`.
+* **Result:** The page failed to load with a DNS resolution error.
+* **Error Code Observed:** `ERR_NAME_NOT_RESOLVED`
+
+### 2. Local Network Interface Inspection (`ipconfig`)
+* **Action:** Opened Command Prompt on the Entrance PC and executed `ipconfig`.
+* **Command Output Analysis:**
+  * **Autoconfiguration IPv4 Address:** `169.254.51.85`
+  * **Subnet Mask:** `255.255.0.0`
+  * **Default Gateway:** *(Empty)*
+* **Root Cause:** An address in the `169.254.0.0/16` range is an **APIPA** (Automatic Private IP Addressing) fallback address assigned by Windows when a client broadcasts a request and receives no response from a **DHCP** server. Because the PC was outside the `10.0.10.0/24` staff subnet and lacked a gateway and DNS server, it could not reach internal resources.
+
+### 3. Baseline Reference Check (Reception PC)
+* **Action:** Opened the network topology map, accessed the working **Reception PC**, and ran `ipconfig` in Command Prompt.
+* **Findings:**
+  * **IPv4 Address:** `10.0.10.12`
+  * **Subnet Mask:** `255.255.255.0`
+  * **Default Gateway:** `10.0.10.1`
+  * **Network Segment:** Confirmed the target subnet is the **staff** network (`10.0.10.0/24`), and the internal DNS server resides at **`10.0.30.10`** per Alfred's configuration label.
+
+### 4. Static IPv4 & DNS Configuration
+* **Action:** Switched back to the **Entrance PC**, navigated to **Settings > Network & internet > Ethernet**, clicked **Edit** next to **IP assignment**, switched from *Automatic (DHCP)* to **Manual**, enabled **IPv4**, and applied the configuration:
+  * **IP address:** `10.0.10.11`
+  * **Subnet mask:** `255.255.255.0`
+  * **Gateway:** `10.0.10.1`
+  * **Preferred DNS:** `10.0.30.10`
+
+### 5. Layer 3 Connectivity & Application Verification
+* **ICMP Connectivity Test:** Executed `ping 10.0.10.12` from the Entrance PC's Command Prompt to test reachability to the Reception PC.
+  ```text
+  Pinging 10.0.10.12 with 32 bytes of data:
+  Reply from 10.0.10.12: bytes=32 time=1ms TTL=128
+  Reply from 10.0.10.12: bytes=32 time<1ms TTL=128
+  Reply from 10.0.10.12: bytes=32 time<1ms TTL=128
+  Reply from 10.0.10.12: bytes=32 time<1ms TTL=128
+
+  Ping statistics for 10.0.10.12:
+      Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)
+  ```
+* **DNS & Web Portal Verification:** Opened Google Chrome on the Entrance PC and navigated to `http://st-nic.local`. The DNS server (`10.0.30.10`) resolved the internal domain, loading *The St. NIC* staff portal:
+  * **Arrivals Page Check:** Confirmed guest **Priya Nair** (Room `206`, `4` nights, `2` guests) is scheduled to arrive at **7:30 pm**.
+  * **Team Page Flag Retrieval:** Navigated via the menu (`≡`) to `st-nic.local/team.html` and read Alfred's note containing the completion flag.
+
+---
+
+## Lab Questions & Verified Answers Summary
+
+| Section | Question | Verified Answer |
+| :--- | :--- | :--- |
+| **1. The Staff Site Does Not Open** | What error code is shown in Chrome? | `ERR_NAME_NOT_RESOLVED` |
+| **2. The Network Settings** | Which service did not answer the Entrance PC? | `DHCP` |
+| **3. The Reception PC Works** | What is the IPv4 address of the Reception PC? | `10.0.10.12` |
+| **3. The Reception PC Works** | Which network is the Reception PC in? | `staff` |
+| **4. The Entrance PC Joins the Staff Network** | Which IP address does the PC ask to resolve `st-nic.local`? | `10.0.30.10` |
+| **4. The Entrance PC Joins the Staff Network** | How many packets are received? | `4` |
+| **5. The Staff Site Opens** | Which guest arrives at 7:30 pm? | `Priya Nair` |
+| **5. The Staff Site Opens** | Find the flag in the note of Alfred | `PMN{ALFRED_HAS_HIS_LIST}` |
+
+---
+
+## Screenshot Previews & Evidence Log
+
+1. **`01_chrome_dns_error.png` — Initial Browser Failure**
+   * *Preview Description:* Google Chrome on the Entrance PC displaying *"This site can't be reached — st-nic.local's server IP address could not be found"* with error code `ERR_NAME_NOT_RESOLVED`.
+2. **`02_entrance_ipconfig_apipa.png` — Entrance PC Initial `ipconfig` Output**
+   * *Preview Description:* Windows Command Prompt showing `Autoconfiguration IPv4 Address. . : 169.254.51.85`, `Subnet Mask . . . : 255.255.0.0`, and an empty `Default Gateway`, confirming DHCP failure.
+3. **`03_reception_ipconfig_baseline.png` — Reception PC Baseline `ipconfig` Output**
+   * *Preview Description:* Command Prompt on the Reception PC displaying valid staff network addressing (`IPv4 Address: 10.0.10.12`, `Subnet Mask: 255.255.255.0`, `Default Gateway: 10.0.10.1`).
+4. **`04_entrance_static_ip_config.png` — Manual IPv4 & DNS Configuration**
+   * *Preview Description:* Windows Settings (`Network & internet > Ethernet > Edit IP settings`) configured to `Manual` with IP `10.0.10.11`, Subnet mask `255.255.255.0`, Gateway `10.0.10.1`, and Preferred DNS `10.0.30.10`.
+5. **`05_entrance_ping_verification.png` — ICMP Ping Verification to Reception PC**
+   * *Preview Description:* Command Prompt showing `ping 10.0.10.12` returning 4 replies (`Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)`).
+6. **`06_st_nic_arrivals_page.png` — Resolved Internal Portal (`st-nic.local`)**
+   * *Preview Description:* Google Chrome successfully loading *The St. NIC* Arrivals dashboard showing **Priya Nair** scheduled at `7:30 pm` for Room `206`.
+7. **`07_st_nic_team_flag.png` — Team Page & Captured Flag (`st-nic.local/team.html`)**
+   * *Preview Description:* The *Notes* section on the Team page displaying Alfred's message: *"Thank you very much, if I may say so. My list is back, and no guest will wait at the door tonight. Here is your flag: `PMN{ALFRED_HAS_HIS_LIST}`"*.
