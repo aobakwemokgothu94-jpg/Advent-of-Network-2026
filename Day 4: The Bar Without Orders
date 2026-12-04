@@ -1,0 +1,137 @@
+# 🎄 Advent of Networking 2026 — Day 4: The Bar Without Orders
+
+![Platform](https://shields.io)
+![Event](https://shields.io)
+![Topic](https://shields.io)
+![Status](https://shields.io)
+
+## 📌 Scenario Overview
+At **The St. NIC Hotel**, Jack Frost reports that drink and food orders submitted from the **Bar PC** (`10.0.10.21`) are failing to reach the **Hotel Server** (`10.0.30.20`), while the **Kitchen PC** (`10.0.10.22`) next door operates normally. A guest used the Bar PC the previous night, leaving behind a misconfigured network setting that isolates the host from remote subnets.
+
+---
+
+## 🗺️ Network Topology Preview
+
+```text
++--------------------+          +--------------------+
+
+|      Bar PC        |          |     Kitchen PC     |
+|    10.0.10.21/24   |          |    10.0.10.22/24   |
+| GW: 10.0.10.254 ❌ |          |  GW: 10.0.10.1 ✅  |
++---------+----------+          +---------+----------+
+
+          |                               |
+          +---------------+---------------+
+                          |
+                 [ Hotel LAN Switch ]
+                          |
+              +-----------+-----------+
+
+              |   Router: R-INTERNET  |
+              |  Gi0/1.10: 10.0.10.1  |
+              |  Gi0/1.30: 10.0.30.1  |
+              +-----------+-----------+
+                          |
+                 [ Server Subnet ]
+                          |
+              +-----------+-----------+
+
+              |     Hotel Server      |
+              |     10.0.30.20/24     |
+              |  (st-nic.local)       |
+              +-----------------------+
+```
+
+---
+
+## 🔍 Troubleshooting & Walkthrough
+
+### 1. Connectivity Testing (`ping`)
+Testing reachability from the **Bar PC** (`10.0.10.21`) to both the local Kitchen PC and the remote Hotel Server:
+
+```cmd
+C:\Users\User> ping 10.0.10.22
+Reply from 10.0.10.22: bytes=32 time=2ms TTL=128
+Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)
+
+C:\Users\User> ping 10.0.30.20
+Request timed out.
+Reply from 10.0.10.21: Destination host unreachable.
+```
+
+* **Local Subnet (`10.0.10.0/24`):** Reachable (`4` replies from Kitchen).
+* **Remote Subnet (`10.0.30.0/24`):** Unreachable (`Destination host unreachable` returned by the Bar PC itself).
+
+> **Preview — Ping Diagnostics:**  
+> ![Ping Test Preview](./screenshots/day04-ping-diagnostics.png)
+
+---
+
+### 2. Host IP Configuration Inspection (`ipconfig`)
+Checking the local TCP/IP configuration on the **Bar PC**:
+
+```cmd
+C:\Users\User> ipconfig
+
+Ethernet adapter Ethernet:
+   IPv4 Address. . . . . . . . . . . : 10.0.10.21
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 10.0.10.254
+```
+
+* **Finding:** The Bar PC is configured to send off-subnet traffic to `10.0.10.254`.
+
+> **Preview — Bar PC IP Configuration:**  
+> ![IPConfig Preview](./screenshots/day04-bar-ipconfig.png)
+
+---
+
+### 3. Router Interface Verification (`R-INTERNET`)
+Accessing the hotel router CLI to verify the actual gateway IP assigned to the `10.0.10.0/24` network:
+
+```ios
+R-INTERNET> enable
+Password: ***********
+R-INTERNET# show ip interface brief
+Interface                  IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0         203.0.113.2     YES NVRAM  up                    up
+GigabitEthernet0/1         unassigned      YES unset  up                    up
+GigabitEthernet0/1.10      10.0.10.1       YES NVRAM  up                    up
+GigabitEthernet0/1.20      10.0.20.1       YES NVRAM  up                    up
+GigabitEthernet0/1.30      10.0.30.1       YES NVRAM  up                    up
+GigabitEthernet0/1.99      10.0.99.1       YES NVRAM  up                    up
+GigabitEthernet0/2         10.0.255.1      YES NVRAM  up                    up
+```
+
+* **Finding:** Router subinterface `GigabitEthernet0/1.10` is at **`10.0.10.1`**, not `10.0.10.254`.
+
+> **Preview — Router Interface Output:**  
+> ![Router Interfaces Preview](./screenshots/day04-router-interfaces.png)
+
+---
+
+### 4. Remediation & Verification
+Updated the IPv4 settings on the **Bar PC** under **Settings → Network & internet → Ethernet**:
+
+| Parameter | Before (Broken) | After (Fixed) |
+| :--- | :--- | :--- |
+| **IPv4 Address** | `10.0.10.21` | `10.0.10.21` |
+| **Subnet Mask** | `255.255.255.0` | `255.255.255.0` |
+| **Default Gateway** | `10.0.10.254` ❌ | `10.0.10.1` ✅ |
+| **DNS Server** | `10.0.30.10` | `10.0.30.10` |
+
+> **Preview — Updated Windows IPv4 Settings:**  
+> ![Fixed Gateway Preview](./screenshots/day04-fixed-gateway.png)
+
+Navigated to `http://st-nic.local` in Google Chrome to confirm server connectivity and retrieve Jack Frost's note at the bottom of the Bar tabs page.
+
+> **Preview — St. NIC Bar Tabs Page:**  
+> ![Bar Tabs Flag Preview](./screenshots/day04-bar-tabs-flag.png)
+
+---
+
+## 🏁 Lab Summary & Flag
+
+* **Root Cause:** Invalid Default Gateway (`10.0.10.254`) prevented inter-subnet routing from `10.0.10.0/24` to `10.0.30.0/24`.
+* **Resolution:** Reconfigured the Bar PC Default Gateway to the router's `GigabitEthernet0/1.10` address (`10.0.10.1`).
+* **Flag:** `PMN{THE_WAY_OUT}`
