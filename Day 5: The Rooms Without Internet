@@ -1,0 +1,135 @@
+# 🎄 Advent of Networking 2026 — Day 5: The Rooms Without Internet
+
+> **Platform:** PingMyNetwork (`pingmynetwork.com`)  
+> **Event:** Advent of Networking 2026  
+> **Topic:** DHCP Pool Exhaustion, APIPA (`169.254.0.0/16`), & IP Lease Renewal  
+> **Flag:** `PMN{ROOM_FOR_EVERYONE}`
+
+---
+
+## 📖 Scenario Overview
+
+On a snowy Saturday morning (**December 5**) at **The St. NIC** hotel, newly arrived guests in **Suite 301** report that they have no internet access and cannot stream their film on `snowflix.tv`, even though guests who checked in yesterday are online without issues.
+
+As the hotel's network technician, your goal is to diagnose why `Suite-301` is offline, inspect the DHCP server (`SRV-NET`), expand the exhausted IP address pool, renew the client's lease, and verify internet connectivity.
+
+---
+
+## 🔍 Walkthrough & Previews
+
+### Chapter 1: Diagnosing Suite 301
+
+#### 1. Testing Web Connectivity
+Opening Google Chrome on `Suite-301` and navigating to `snowflix.tv` fails to load the site.
+
+* **Browser Message:** *This site can't be reached — `snowflix.tv`'s server IP address could not be found.*
+* **Error Code:** `ERR_NAME_NOT_RESOLVED`
+
+#### 2. Checking IP Configuration
+Running `ipconfig` in the `Suite-301` Command Prompt reveals why DNS and internet routing are failing:
+
+```text
+Ethernet adapter Ethernet:
+
+   Connection-specific DNS Suffix  . :
+   Link-local IPv6 Address . . . . . : fe80::9206:36ff:fe87:3355%2
+   Autoconfiguration IPv4 Address. . : 169.254.80.106
+   Subnet Mask . . . . . . . . . . . : 255.255.0.0
+   Default Gateway . . . . . . . . . :
+```
+
+* **Assigned IPv4 Address:** `169.254.80.106`
+* **Root Cause Clue:** An address in the `169.254.x.x` range (**APIPA** — Automatic Private IP Addressing) with a blank Default Gateway means the workstation could not obtain an IP lease from the DHCP server.
+
+---
+
+### Chapter 2: Inspecting & Expanding the DHCP Pool (`SRV-NET`)
+
+#### 1. Auditing Active Leases
+Switching to the basement server **`SRV-NET`** and opening the **DHCP** service shows that 8 rooms already hold active leases from the `GUESTS` pool (`10.0.20.100` through `10.0.20.107`):
+
+| Machine | Assigned IPv4 Address |
+| :--- | :--- |
+| `Room-102` | `10.0.20.100` |
+| `Room-203` | `10.0.20.101` |
+| `Suite-310` | `10.0.20.102` |
+| `Room-109` | `10.0.20.103` |
+| `Suite-304` | `10.0.20.104` |
+| `Room-208` | `10.0.20.105` |
+| `Room-105` | `10.0.20.106` |
+| `Room-206` | `10.0.20.107` |
+
+* **Active Leases Count:** `8`
+
+#### 2. Checking Pool Capacity
+Inspecting the **`GUESTS`** pool configuration reveals the bottleneck:
+
+| Pool Name | Default Gateway | DNS Server | Start IP Address | Subnet Mask | Max Users |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `GUESTS` | `10.0.20.1` | `10.0.30.10` | `10.0.20.100` | `255.255.255.0` | `8` |
+
+* **Pool Max Users:** `8` (100% exhausted by yesterday's guests, leaving zero addresses for new check-ins).
+
+#### 3. Expanding the Pool
+1. Open the **DHCP** service on `SRV-NET`.
+2. Edit the **`GUESTS`** pool and update **Max Users** from `8` to **`100`**.
+3. Click **Save** to apply the new pool range.
+
+---
+
+### Chapter 3: Renewing the Lease & Capturing the Flag
+
+#### 1. Requesting a New IP Address
+Returning to the **`Suite-301`** Command Prompt and forcing a DHCP renewal:
+
+```cmd
+ipconfig /renew
+```
+
+**Updated Network Configuration:**
+```text
+Ethernet adapter Ethernet:
+
+   Connection-specific DNS Suffix  . :
+   Link-local IPv6 Address . . . . . : fe80::9206:36ff:fe87:3355%2
+   IPv4 Address. . . . . . . . . . . : 10.0.20.108
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 10.0.20.1
+```
+
+* **New IPv4 Address:** `10.0.20.108`
+
+#### 2. Verifying the DHCP Leases Table
+Checking the **Leases** card back on `SRV-NET` confirms that the server recorded the new assignment at the bottom of the list:
+
+* **Last Entry on Leases Card:** `Suite-301` (`10.0.20.108`)
+
+#### 3. Restoring SnowFlix & Retrieving the Flag
+Opening Google Chrome on `Suite-301` and navigating to `snowflix.tv` now loads the streaming portal successfully and displays the completion banner:
+
+```text
+Room for Everyone
+PMN{ROOM_FOR_EVERYONE}
+```
+
+---
+
+## 📋 Quick Reference Summary
+
+| Question | Answer |
+| :--- | :--- |
+| Chrome error code on `snowflix.tv` | `ERR_NAME_NOT_RESOLVED` |
+| Initial IP address of `Suite-301` | `169.254.80.106` |
+| Number of rooms with an active lease | `8` |
+| Initial `Max Users` of pool `GUESTS` | `8` |
+| New IPv4 address after `ipconfig /renew` | `10.0.20.108` |
+| Name on the last line of the `Leases` card | `Suite-301` |
+| **Lab Flag** | **`PMN{ROOM_FOR_EVERYONE}`** |
+
+---
+
+## 🧠 Key Networking Concepts Covered
+
+* **APIPA (`169.254.0.0/16`):** When a DHCP client cannot reach a DHCP server (or receives no offer), Windows self-assigns a link-local address in the `169.254.x.x` block. Because APIPA provides no Default Gateway or DNS server, external traffic and domain resolution fail (`ERR_NAME_NOT_RESOLVED`).
+* **DHCP Pool Exhaustion:** Even when a subnet (`/24` = 254 usable hosts) has plenty of room, an artificially small DHCP scope (`Max Users = 8`) will block new devices from joining the network once all addresses are leased.
+* **DHCP Renewal (`ipconfig /renew`):** Triggers the client to broadcast a new `DHCPDISCOVER` / `DHCPREQUEST` cycle to obtain a valid IPv4 address, subnet mask, default gateway, and DNS server immediately without rebooting.
