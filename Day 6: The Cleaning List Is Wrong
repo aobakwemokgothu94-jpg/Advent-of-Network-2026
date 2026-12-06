@@ -1,0 +1,37 @@
+# Advent of Networking 2026 — Day 6: The Cleaning List Is Wrong
+
+## Overview / Preview
+Housekeeping reported that `st-nic.local` was displaying a fake room list containing a non-existent "Room 13," even though accessing the server directly by IP worked fine. Investigation revealed a poisoned DNS A record on `SRV-NET` redirecting `st-nic.local` to a rogue host (`10.0.20.50`) instead of the legitimate web server (`SRV-HOTEL`).
+
+## Network Details
+* **Target Domain:** `st-nic.local`
+* **DNS & DHCP Server (`SRV-NET`):** `10.0.30.10`
+* **Legitimate Web Server (`SRV-HOTEL`):** `10.0.30.20`
+* **Rogue / Misconfigured DNS Target:** `10.0.20.50`
+* **Affected Client:** `Housekeeping`
+
+## Walkthrough & Resolution
+
+### 1. Identify the Misconfiguration
+* Querying `st-nic.local` resolved to `10.0.20.50`, whereas `SRV-HOTEL` is hosted at `10.0.30.20`.
+
+### 2. Fix the DNS A Record on `SRV-NET`
+1. Opened **DNS** settings on `SRV-NET` (`10.0.30.10`).
+2. Edited the **A Record** for `st-nic.local` from `10.0.20.50` to `10.0.30.20` and saved the changes.
+
+### 3. Flush DNS Cache & Verify on `Housekeeping`
+Cleared the stale DNS cache on the `Housekeeping` workstation and verified resolution:
+```cmd
+ipconfig /flushdns
+nslookup st-nic.local
+```
+* **Resolved Address:** `10.0.30.20`
+
+### 4. Retrieve the Flag
+Navigated to `http://st-nic.local` in Chrome and checked Gloria's note beneath the corrected room list.
+
+## Flag
+* **Lab Flag:** `PMN{NO_ROOM_THIRTEEN}`
+
+## Key Takeaway
+When a site loads properly via IP address but serves unexpected content via domain name, verify DNS A records on the authoritative DNS server and flush local DNS caches (`ipconfig /flushdns`) after remediation.
