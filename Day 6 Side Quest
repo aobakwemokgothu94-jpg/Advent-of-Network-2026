@@ -1,0 +1,65 @@
+# Advent of Networking 2026 — Day 6 Side Quest
+
+## Overview / Preview
+A guest in **Room 206** (`10.0.20.0/24`) was served a fake `snowflix.tv` login page asking for credentials, and a guest (Ms. Nair) had already entered her password. Investigation revealed a rogue DHCP/DNS server (`10.0.20.2`) connected to an unassigned switch port on Floor 3 (`SW-FLOOR3`, `Fa0/14`), handing out rogue leases and hijacking DNS queries to a credential-harvesting portal.
+
+## Network Details
+* **Guest Subnet:** `10.0.20.0/24` (VLAN 20)
+* **Legitimate DHCP & DNS Server (`SRV-NET`):** `10.0.30.10`
+* **Rogue DHCP / DNS / Phishing Server:** `10.0.20.2` (MAC: `00-e0-4c-36-8a-5f`)
+* **Rogue Switch Location:** `SW-CORE` (`Fa0/6`) -> `SW-FLOOR3` (`Fa0/14`)
+
+## Walkthrough & Resolution
+
+### 1. Identify the Rogue DHCP/DNS Server
+Checked network settings and ARP cache on `Room-206`:
+```cmd
+ipconfig /all
+ping 10.0.20.2
+arp -a
+```
+* **Findings:** `Room-206` received its DHCP lease and DNS server (`10.0.20.2`) from MAC `00-e0-4c-36-8a-5f` instead of `10.0.30.10`.
+
+### 2. Trace the Rogue MAC Address Across Switches
+1. Logged into `SW-CORE` and located the MAC address on trunk port `Fa0/6` leading to `SW-FLOOR3`:
+   ```text
+   show mac address-table
+   show cdp neighbors
+   ```
+2. Logged into `SW-FLOOR3` and pinpointed the exact access port:
+   ```text
+   show mac address-table vlan 20
+   ```
+   * **Result:** `00e0.4c36.8a5f` was directly connected to `Fa0/14`.
+
+### 3. Recover Stolen Credentials (Flag 1)
+1. Inspected `http://10.0.20` via the *About this page* link on the phishing page, revealing default SSH credentials (`kit` / `changeme`) and log location (`/home/kit/logins.txt`).
+2. Connected via SSH from `Room-206` and read the captured credentials:
+   ```cmd
+   ssh kit@10.0.20.2
+   cat logins.txt
+   ```
+
+### 4. Contain the Rogue Device & Restore Legitimate Access (Flag 2)
+1. Shut down the rogue switch port on `SW-FLOOR3`:
+   ```text
+   enable
+   configure terminal
+   interface Fa0/14
+   shutdown
+   end
+   ```
+2. Renewed the DHCP lease and flushed DNS on `Room-206`:
+   ```cmd
+   ipconfig /release
+   ipconfig /renew
+   ipconfig /flushdns
+   ```
+3. Opened `http://snowflix.tv` in Chrome on `Room-206` to confirm legitimate access and capture the second flag.
+
+## Flags
+* **Flag 1 (Ms. Nair's Password):** `PMN{LET_IT_SNOW_2026}`
+* **Flag 2 (Restored Access):** `PMN{THE_LEASE_PICKS_YOUR_DNS}`
+
+## Key Takeaway
+Rogue DHCP servers on untrusted access ports can silently hijack client DNS settings for man-in-the-middle and phishing attacks. Tracing MAC address tables across switches isolates rogue hardware, while features like **DHCP Snooping** prevent unauthorized ports from answering DHCP requests.
