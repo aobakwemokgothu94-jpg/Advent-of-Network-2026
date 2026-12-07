@@ -1,0 +1,71 @@
+markdown
+# Advent of Networking 2026 — Day 7: A New Switch in the Ballroom
+
+## Lab Overview
+* **Platform:** PingMyNetwork
+* **Track:** Advent of Networking 2026
+* **Device:** PingMyNetwork C2960 Switch (24 FastEthernet ports, 2 GigabitEthernet ports)
+* **Objective:** Configure a switch hostname, compare volatile `running-config` (RAM) against non-volatile `startup-config` (NVRAM), and persist configuration changes across a reload.
+
+---
+
+## Tasks & Command Walkthrough
+
+### 1. Inspect Switch Mode & Interface Status
+* Connected to the switch console in User EXEC mode (`Switch>`).
+* Elevated privileges to Privileged EXEC mode (`Switch#`) and verified existing port descriptions to confirm port `Fa0/1` was labeled `Ballroom` and `Gi0/1` was uplinked to `SW-CORE`.
+
+```cisco
+Switch> enable
+Switch# show interfaces status
+```
+
+### 2. Configure Hostname & Test Volatile Memory
+* Entered Global Configuration mode (`Switch(config)#`) and assigned the hostname `SW-BALLROOM`.
+* Reloaded the switch without saving to observe volatile RAM behavior: the unsaved hostname reverted to `Switch>`, while the previously saved port name (`Ballroom` on `Fa0/1`) remained intact.
+
+```cisco
+Switch# configure terminal
+Switch(config)# hostname SW-BALLROOM
+SW-BALLROOM(config)# end
+SW-BALLROOM# reload
+Save? [yes/no]: no
+Proceed with reload? [confirm]
+```
+
+### 3. Reconfigure Hostname & Verify Startup Configuration
+* Re-entered Privileged EXEC and Global Configuration modes to reapply `SW-BALLROOM`.
+* Inspected `startup-config` in NVRAM, confirming it still contained `hostname Switch`.
+
+```cisco
+Switch> enable
+Switch# configure terminal
+Switch(config)# hostname SW-BALLROOM
+SW-BALLROOM(config)# end
+SW-BALLROOM# show startup-config
+```
+
+### 4. Persist Configuration & Validate Reboot
+* Copied the active `running-config` into `startup-config` (`[OK]`) and reloaded the switch to confirm `SW-BALLROOM>` persisted after startup.
+
+```cisco
+SW-BALLROOM# copy running-config startup-config
+Destination filename [startup-config]? 
+Building configuration...
+[OK]
+SW-BALLROOM# reload
+Proceed with reload? [confirm]
+```
+
+---
+
+## Previews & Verification Summary
+
+* **Initial Interface Check (`show interfaces status`):**
+  * `Fa0/1` — Name: `Ballroom` | Status: `connected` | VLAN: `10` | Duplex/Speed: `a-full` / `a-100`
+  * `Gi0/1` — Name: `SW-CORE` | Status: `connected` | VLAN: `trunk` | Duplex/Speed: `a-full` / `a-100`
+* **First Reload (Unsaved):** Prompt reverted from `SW-BALLROOM#` to `Switch>`; `show startup-config` displayed `hostname Switch`.
+* **Configuration Save (`copy running-config startup-config`):** Returned `Building configuration... [OK]`.
+* **Second Reload (Saved):** Booted directly to `SW-BALLROOM>`, confirming NVRAM persistence.
+* **Lab Flag Captured:** `PMN{SAVED_TO_STARTUP_CONFIG}`
+Use code with caution.
