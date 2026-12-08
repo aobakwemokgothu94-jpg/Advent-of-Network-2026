@@ -1,0 +1,90 @@
+# Advent of Networking 2026 — Day 8: The Wrong Video on the Lobby TV
+
+![Platform](https://shields.io)
+![Challenge](https://shields.io)
+![Topic](https://shields.io)
+![Status](https://shields.io)
+
+## Overview
+This repository documents the walkthrough, root cause analysis, and Cisco IOS resolution for **Day 8: The Wrong Video on the Lobby TV** from **PingMyNetwork's Advent of Networking 2026**.
+
+---
+
+## Network Topology & Devices
+
+| Device | Interface | IPv4 Address | Subnet Mask | Assigned VLAN (Initial) | Assigned VLAN (Fixed) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Reception PC** | `Fa0/2` | `10.0.10.12` | `255.255.255.0` | VLAN 10 (`STAFF`) | VLAN 10 (`STAFF`) |
+| **Lobby-TV** | `Fa0/3` | `10.0.10.13` | `255.255.255.0` | VLAN 20 (`GUESTS`) | VLAN 10 (`STAFF`) |
+| **SW-LOBBY** | — | — | — | Cisco IOS Switch | Cisco IOS Switch |
+
+---
+
+## Problem Statement
+* **Symptom:** Opening `http://st-nic.local` on the **Lobby-TV** returned `ERR_NAME_NOT_RESOLVED`.
+* **Connectivity Check:** Pinging the **Reception PC** (`10.0.10.12`) from `Lobby-TV` (`10.0.10.13`) resulted in **100% packet loss** (`4 sent, 0 received`), despite both hosts sharing the same `10.0.10.0/24` subnet.
+* **Root Cause:** Layer 2 broadcast domain isolation. On switch **`SW-LOBBY`**, port `Fa0/3` (`Lobby-TV`) was mistakenly assigned to **VLAN 20 (`GUESTS`)**, while `Fa0/2` (`Reception`) resided in **VLAN 10 (`STAFF`)**.
+
+---
+
+## Step-by-Step Walkthrough
+
+### 1. Recon & Initial Diagnostics
+* **Lobby-TV Browser Error:** `ERR_NAME_NOT_RESOLVED`
+* **Lobby-TV IPv4 Address (`ipconfig`):** `10.0.10.13`
+* **ICMP Test (`ping 10.0.10.12`):** `0` packets received (`100%` loss)
+* **Reception Calendar Check (Door 8):** `Hot chocolate`
+
+### 2. Switch Investigation (`SW-LOBBY`)
+Authenticated into privileged EXEC mode (`enable` / `JingleBells`) and inspected interface descriptions and VLAN mappings:
+
+```ios
+SW-LOBBY> enable
+SW-LOBBY# show interfaces description
+SW-LOBBY# show vlan brief
+```
+
+* **Lobby-TV Switch Port:** `Fa0/3`
+* **Reception VLAN (`Fa0/2`):** `STAFF` (VLAN 10)
+* **Lobby-TV VLAN (`Fa0/3`):** `GUESTS` (VLAN 20)
+
+### 3. Remediation (`SW-LOBBY`)
+Reassigned interface `Fa0/3` from VLAN 20 (`GUESTS`) to VLAN 10 (`STAFF`) and saved the running configuration:
+
+```ios
+SW-LOBBY# configure terminal
+SW-LOBBY(config)# interface Fa0/3
+SW-LOBBY(config-if)# switchport access vlan 10
+SW-LOBBY(config-if)# end
+SW-LOBBY# write memory
+```
+
+### 4. Verification & Flag
+1. Ran `show vlan brief` on `SW-LOBBY` to confirm `Fa0/3` moved into **VLAN 10 (`STAFF`)**.
+2. Ran `ping 10.0.10.12` from `Lobby-TV` — **4/4 packets received** (`0%` loss).
+3. Reloaded `http://st-nic.local` on `Lobby-TV` and retrieved the lab flag.
+
+```text
+PMN{ONE_SWITCH_MANY_VLANS}
+```
+
+---
+
+## Key Takeaways
+* Devices in the **same IP subnet** cannot communicate directly at Layer 2 if they are placed in **different VLANs** without inter-VLAN routing.
+* Always verify physical port-to-VLAN assignments (`show vlan brief` and `show interfaces description`) when troubleshooting localized DNS or ping failures on switched networks.
+
+---
+
+## Social Media Preview (LinkedIn / X)
+
+> **Day 8 of Advent of Networking 2026 — Completed!** 🎄🔌
+>
+> Today's lab (*The Wrong Video on the Lobby TV*) demonstrated how Layer 2 VLAN segmentation isolates hosts even when they share the exact same IPv4 subnet (`10.0.10.0/24`).
+>
+> **Summary of the fix:**
+> * Diagnosed DNS resolution failure (`ERR_NAME_NOT_RESOLVED`) and `100%` ICMP packet loss between `Lobby-TV` (`10.0.10.13`) and `Reception` (`10.0.10.12`).
+> * Audited `SW-LOBBY` and found `Fa0/3` placed in VLAN 20 (`GUESTS`) instead of VLAN 10 (`STAFF`).
+> * Reassigned `Fa0/3` to VLAN 10, verified `4/4` successful pings, and restored the lobby calendar feed.
+>
+> #Networking #CCNA #CiscoIOS #VLAN #Troubleshooting #AdventOfNetworking2026 #PingMyNetwork
