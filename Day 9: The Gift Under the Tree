@@ -1,0 +1,156 @@
+Advent of Networking 2026 — Day 9: The Gift Under the Tree
+
+
+Lab Metadata
+
+• Platform: PingMyNetwork (pingmynetwork.com)
+• Event: Advent of Networking 2026
+• Challenge: Day 9 — The Gift Under the Tree
+• Target Device: SW-LOBBY (Cisco Catalyst Switch)
+• End Hosts Inspected: Entrance, Reception, Lobby-TV
+• Privileged EXEC Password: JingleBells
+• Category: Layer 2 Switching / MAC Address Table Analysis / Port Isolation
+• Completion Flag: PMN{EVERY_DEVICE_HAS_A_MAC}
+
+Scenario & Objective
+
+Sam noticed an unexpected gift box near the hotel lobby network area and suspected an unauthorized device was plugged into the lobby switch (SW-LOBBY). The goal of this lab was to:
+1. Audit active physical interfaces and port descriptions on SW-LOBBY.
+2. Inspect the dynamic MAC address table and map MAC addresses to legitimate lobby hosts (Entrance, Reception, and Lobby-TV).
+3. Identify the unlabeled port hosting the rogue device.
+4. Administratively shut down the compromised port and confirm that the device's MAC address was purged from the switch table.
+
+Step-by-Step Walkthrough & Commands
+
+
+Phase 1: Switch Port Audit (SW-LOBBY)
+
+Accessed the CLI on SW-LOBBY, entered privileged EXEC mode, and listed all interface statuses:
+ios
+SW-LOBBY> enable
+Password: JingleBells
+SW-LOBBY# show interfaces status
+Use code with caution.
+
+Port Status Summary
+
+
+Port	Name / Description	Status	VLAN	Duplex	Speed	Type
+Fa0/1
+	Entrance	connected	10	a-full	a-100	10/100BaseTX
+Fa0/2
+	Reception	connected	10	a-full	a-100	10/100BaseTX
+Fa0/3
+	Lobby-TV	connected	10	a-full	a-100	10/100BaseTX
+Fa0/4 – Fa0/7
+	(none)	notconnect	10	auto	auto	10/100BaseTX
+Fa0/8
+	(none — unlabeled)	connected	10	a-full	a-100	10/100BaseTX
+Fa0/9 – Fa0/24
+	(none)	notconnect	10	auto	auto	10/100BaseTX
+Gi0/1
+	SW-CORE	connected	trunk	a-full	a-100	10/100/1000BaseTX
+Gi0/2
+	(none)	notconnect	1	auto	auto	10/100/1000BaseTX
+
+• Total connected ports: 5 (Fa0/1, Fa0/2, Fa0/3, Fa0/8, Gi0/1)
+• Uplink port description (Gi0/1): SW-CORE
+• Connected port without a name: Fa0/8
+
+Phase 2: MAC Address Table & Host Verification
+
+Queried the dynamic MAC address table on SW-LOBBY:
+ios
+SW-LOBBY# show mac address-table dynamic
+Use code with caution.
+
+Dynamic MAC Address Table Output
+
+text
+          Mac Address Table
+-------------------------------------------
+
+Vlan    Mac Address       Type        Ports
+----    -----------       --------    -----
+   1    6821.6682.7917    DYNAMIC     Gi0/1
+  10    0422.6276.2267    DYNAMIC     Gi0/1
+  10    2627.9539.8721    DYNAMIC     Fa0/8
+  10    4265.3391.3336    DYNAMIC     Fa0/1
+  10    4482.7155.1072    DYNAMIC     Fa0/2
+  10    6821.6682.7917    DYNAMIC     Gi0/1
+  10    7076.1692.5730    DYNAMIC     Fa0/3
+  20    6821.6682.7917    DYNAMIC     Gi0/1
+  30    6821.6682.7917    DYNAMIC     Gi0/1
+  99    6821.6682.7917    DYNAMIC     Gi0/1
+Total Mac Addresses for this criterion: 10
+Use code with caution.
+
+Endpoint Verification
+
+Checked host network configurations (ipconfig /all on Windows hosts) to match physical MAC addresses to switch ports:
+• Reception PC: 44-82-71-55-10-72 (4482.7155.1072) \(\rightarrow \) Port Fa0/2
+• Entrance PC: 42-65-33-91-33-36 (4265.3391.3336) \(\rightarrow \) Port Fa0/1
+• Lobby-TV: 70-76-16-92-57-30 (7076.1692.5730) \(\rightarrow \) Port Fa0/3
+• Uplink (SW-CORE): 6821.6682.7917 (seen across VLANs 1, 10, 20, 30, 99) & 0422.6276.2267 \(\rightarrow \) Port Gi0/1 (6 lines total)
+• Unknown Device in the Gift: 2627.9539.8721 \(\rightarrow \) Port Fa0/8 (4 lines total use Fa0/ ports)
+
+Phase 3: Port Remediation & Verification
+
+Isolated the unauthorized device by administratively shutting down FastEthernet0/8:
+ios
+SW-LOBBY# configure terminal
+SW-LOBBY(config)# interface FastEthernet0/8
+SW-LOBBY(config-if)# shutdown
+SW-LOBBY(config-if)# end
+Use code with caution.
+
+Console Output
+
+text
+%LINK-5-CHANGED: Interface FastEthernet0/8, changed state to administratively down
+%LINEPROTO-5-UPDOWN: Line protocol on Interface FastEthernet0/8, changed state to down
+%SYS-5-CONFIG_I: Configured from console by console
+Use code with caution.
+
+Post-Remediation Checks
+
+1. Ran show interfaces status \(\rightarrow \) Confirmed Fa0/8 status changed from connected to disabled.
+2. Ran show mac address-table dynamic \(\rightarrow \) Confirmed 2627.9539.8721 was automatically flushed from the MAC address table (no), triggering the completion card.
+
+Lab Questions & Answers Reference
+
+
+#	Question	Answer
+1
+	How many ports are connected?	5
+2
+	Which name did Sam write on the port Gi0/1?	SW-CORE
+3
+	One port is connected and has no name. Which one?	Fa0/8
+4
+	What is the MAC address of the Reception PC?	44-82-71-55-10-72
+5
+	How many lines have Fa0/ in the Ports column?	4
+6
+	The other lines all have the same port. Which one?	Gi0/1
+7
+	On which port is the MAC address of the Reception PC?	Fa0/2
+8
+	What is the MAC address on port fa0/8?	2627.9539.8721
+9
+	On which port is the MAC address of the Entrance PC?	Fa0/1
+10
+	On which port is the MAC address of the Lobby-TV?	Fa0/3
+11
+	What is the Status of fa0/8 now?	disabled
+12
+	Is the MAC address of the device in the gift still in the table: yes or no?	no
+13
+	Enter the flag of the lab below.	PMN{EVERY_DEVICE_HAS_A_MAC}
+
+
+Security & Hardening Takeaways
+
+• Disable Unused Switch Ports: Leave all unallocated access ports in an administratively down (shutdown) state and assign them to an unused "parking" VLAN rather than an active user VLAN (VLAN 10).
+• Maintain Accurate Interface Descriptions: Documenting every active port (Entrance, Reception, Lobby-TV, SW-CORE) makes anomalies immediately visible during audits.
+• Enable Port Security: Configure switchport port-security on access ports to restrict allowed MAC addresses and automatically block unauthorized hardware connections.
