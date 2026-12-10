@@ -1,0 +1,221 @@
+# Advent of Networking 2026 — Day 10 Side Quest: Centralized Syslog & NTP Logging
+
+## Overview
+
+In this lab (`Day 10 Side Quest` under [Advent of Networking 2026](https://pingmynetwork.com/network/advent-of-networking-2026)), devices in the hotel network were previously keeping log messages locally in memory and running unsynchronized clocks (`*Mar 1 ...`). Following Sam's design specification in `/root/logging.txt`, this walkthrough enables centralized syslog collection and NTP time synchronization on `SRV-NET` (`10.0.30.10`), removes a stale test collector (`10.0.30.99`) on `SW-CORE`, configures severity filtering (`logging trap 5`), sets management source interfaces (`logging source-interface`), synchronizes clocks via NTP (`ntp server 10.0.30.10`), verifies the `%SYS-5-CONFIG_I` acceptance test in `/var/log/syslog`, and captures the quest flag:
+
+`PMN{IF_IT_IS_NOT_LOGGED_IT_DID_NOT_HAPPEN}`
+
+---
+
+## Lab Topology & Scope
+
+| Device / Host | Role | Management IP | Key Configuration / Notes |
+| :--- | :--- | :--- | :--- |
+| **IT-DESK** | Admin / Jump Host | `10.0.99.10/24` | Located and read `/root/logging.txt` (`4001` bytes) |
+| **SRV-NET** | Syslog Collector (`rsyslog`) & NTP Server | `10.0.30.10` | Listens on UDP `514` (syslog) and UDP `123` (NTP); writes to `/var/log/syslog` |
+| **R-INTERNET** | Edge / Core Router | `10.0.99.1` | Management IP on subinterface `GigabitEthernet0/1.99` |
+| **SW-CORE** | Core Switch | `10.0.99.2` | Removed stale collector `10.0.30.99`; set `logging source-interface Vlan99` |
+| **SW-FLOOR2** | Floor 2 Access Switch | `10.0.99.22` | Set `logging source-interface Vlan99` |
+
+---
+
+## Step-by-Step Walkthrough, Commands & Terminal Previews
+
+### 1. Locate and Read Sam's Design Specification on `IT-DESK`
+
+```bash
+ls -la ~ /root /home /tmp /var/log 2>/dev/null
+find / -name "logging.txt" 2>/dev/null
+cat /root/logging.txt
+ip -br a
+ss -tulnp
+Terminal Output Preview (IT-DESK)
+Plaintext
+root@IT-DESK:~# ls -la ~ /root /home /tmp /var/log 2>/dev/null
+/home:
+total 8
+drwxr-xr-x  2 root root 4096 Jan 12  2026 .
+drwxr-xr-x 22 root root 4096 Jan 12  2026 ..
+
+/root:
+total 20
+drwx------  2 root root 4096 Dec 10 18:46 .
+drwxr-xr-x 22 root root 4096 Jan 12  2026 ..
+-rw-r--r--  1 root root 3105 Apr 22  2024 .bashrc
+-rw-r--r--  1 root root  161 Apr 22  2024 .profile
+-rw-r--r--  1 root root 4001 Dec 10 18:46 logging.txt
+...
+root@IT-DESK:~# find / -name "logging.txt" 2>/dev/null
+/root/logging.txt
+root@IT-DESK:~# ip -br a
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+eth0             UP             10.0.99.10/24 fe80::294:62ff:fe55:1015/64 
+root@IT-DESK:~# ss -tulnp
+Netid State   Recv-Q  Send-Q   Local Address:Port   Peer Address:Port Process                                    
+udp   UNCONN  0       0           127.0.0.54:53          0.0.0.0:*     users:(("systemd-resolve",pid=563,fd=16)) 
+udp   UNCONN  0       0        127.0.0.53%lo:53          0.0.0.0:*     users:(("systemd-resolve",pid=563,fd=14)) 
+tcp   LISTEN  0       4096        127.0.0.54:53          0.0.0.0:*     users:(("systemd-resolve",pid=563,fd=17)) 
+tcp   LISTEN  0       4096           0.0.0.0:22          0.0.0.0:*     users:(("systemd",pid=1,fd=52))           
+tcp   LISTEN  0       4096     127.0.0.53%lo:53          0.0.0.0:*     users:(("systemd-resolve",pid=563,fd=15)) 
+tcp   LISTEN  0       4096              [::]:22             [::]:*     users:(("systemd",pid=1,fd=53))           
+2. Enable and Verify rsyslog on SRV-NET (10.0.30.10)
+Bash
+systemctl enable --now rsyslog
+systemctl status rsyslog
+ss -uln
+Terminal Output Preview (SRV-NET)
+Plaintext
+root@SRV-NET:~# systemctl enable --now rsyslog
+root@SRV-NET:~# systemctl status rsyslog
+● rsyslog.service - System Logging Service
+     Loaded: loaded (/usr/lib/systemd/system/rsyslog.service; enabled; preset: enabled)
+     Active: active (running) since Thu 2026-12-10 21:29:49 UTC; 10min ago
+...
+root@SRV-NET:~# ss -uln
+State        Recv-Q       Send-Q             Local Address:Port              Peer Address:Port       Process       
+UNCONN       0            0                     10.0.30.10:53                     0.0.0.0:*                        
+UNCONN       0            0                     10.0.30.10:67                     0.0.0.0:*                        
+UNCONN       0            0                        0.0.0.0:514                    0.0.0.0:*                        
+UNCONN       0            0                        0.0.0.0:123                    0.0.0.0:*                        
+UNCONN       0            0                        0.0.0.0:69                     0.0.0.0:*                        
+...
+3. Configure SW-CORE (10.0.99.2)
+Privileged EXEC password on Cisco devices: JingleBells.
+
+Cisco CLI
+enable
+configure terminal
+no logging host 10.0.30.99
+logging host 10.0.30.10
+logging trap 5
+ntp server 10.0.30.10
+end
+show ip interface brief
+configure terminal
+logging source-interface Vlan99
+end
+write memory
+Terminal Output Preview (SW-CORE)
+Plaintext
+SW-CORE>enable
+Password: 
+SW-CORE#configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW-CORE(config)#no logging host 10.0.30.99
+SW-CORE(config)#logging host 10.0.30.10
+SW-CORE(config)#logging trap 5
+SW-CORE(config)#ntp server 10.0.30.10
+SW-CORE(config)#end
+*Mar  1 00:14:44.509: %SYS-5-CONFIG_I: Configured from console by console
+*Mar  1 00:14:45.509: %SYS-6-LOGGINGHOST_STARTSTOP: Logging to host 10.0.30.10 port 514 started - CLI initiated
+...
+SW-CORE#configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW-CORE(config)#logging source-interface Vlan99
+SW-CORE(config)#end
+Dec 10 21:46:02.888: %SYS-5-CONFIG_I: Configured from console by console
+SW-CORE#write memory
+Building configuration...
+[OK]
+4. Configure SW-FLOOR2 (10.0.99.22)
+Cisco CLI
+enable
+configure terminal
+logging host 10.0.30.10
+logging trap 5
+ntp server 10.0.30.10
+end
+show ip interface brief
+configure terminal
+logging source-interface Vlan99
+end
+write memory
+show clock
+show ntp status
+configure terminal
+exit
+Terminal Output Preview (SW-FLOOR2)
+Plaintext
+SW-FLOOR2>enable
+Password: 
+SW-FLOOR2#configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW-FLOOR2(config)#logging host 10.0.30.10
+SW-FLOOR2(config)#logging trap 5
+SW-FLOOR2(config)#ntp server 10.0.30.10
+SW-FLOOR2(config)#end
+*Mar  1 00:17:05.110: %SYS-5-CONFIG_I: Configured from console by console
+*Mar  1 00:17:06.110: %SYS-6-LOGGINGHOST_STARTSTOP: Logging to host 10.0.30.10 port 514 started - CLI initiated
+...
+SW-FLOOR2#configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW-FLOOR2(config)#logging source-interface Vlan99
+SW-FLOOR2(config)#end
+*Mar  1 00:17:43.463: %SYS-5-CONFIG_I: Configured from console by console
+SW-FLOOR2#write memory
+Building configuration...
+[OK]
+SW-FLOOR2#show clock
+21:51:27.370 UTC Thu Dec 10 2026
+SW-FLOOR2#show ntp status
+Clock is synchronized, stratum 2, reference is 10.0.30.10
+5. Configure R-INTERNET (10.0.99.1), Verify NTP & Capture Flag
+show ip interface brief on R-INTERNET confirmed management IP 10.0.99.1 lives on subinterface GigabitEthernet0/1.99:
+
+Cisco CLI
+enable
+configure terminal
+logging host 10.0.30.10
+logging trap 5
+ntp server 10.0.30.10
+end
+show ip interface brief
+configure terminal
+logging source-interface GigabitEthernet0/1.99
+end
+write memory
+show ntp status
+Terminal Output Preview (R-INTERNET)
+Plaintext
+R-INTERNET#show ip interface brief
+Interface                  IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0         203.0.113.2     YES NVRAM  up                    up      
+GigabitEthernet0/1         unassigned      YES unset  up                    up      
+GigabitEthernet0/1.10      10.0.10.1       YES NVRAM  up                    up      
+GigabitEthernet0/1.20      10.0.20.1       YES NVRAM  up                    up      
+GigabitEthernet0/1.30      10.0.30.1       YES NVRAM  up                    up      
+GigabitEthernet0/1.99      10.0.99.1       YES NVRAM  up                    up      
+GigabitEthernet0/2         10.0.255.1      YES NVRAM  up                    up      
+...
+R-INTERNET#show ntp status
+Clock is synchronized, stratum 2, reference is 10.0.30.10
+nominal freq is 1000.0003 Hz, actual freq is 1000.0003 Hz, precision is 2**14
+reference time is EEC59DD9.EF9DB22D (21:53:29.936 UTC Thu Dec 10 2026)
+clock offset is 0.0000 msec, root delay is 0.00 msec
+root dispersion is 0.00 msec, peer dispersion is 0.00 msec
+loopfilter state is 'CTRL' (Normal Controlled Loop), drift is 0.000000000 s/s
+system poll interval is 64, last update was 23 sec ago.
+R-INTERNET#PMN{IF_IT_IS_NOT_LOGGED_IT_DID_NOT_HAPPEN}
+6. Collector Log Verification on SRV-NET
+Bash
+tail -n 30 /var/log/syslog
+tail -n 15 /var/log/syslog
+Terminal Output Preview (SRV-NET /var/log/syslog)
+Plaintext
+root@SRV-NET:~# tail -n 15 /var/log/syslog
+2026-12-10T21:44:46.508505+00:00 10.0.99.2 1: *Mar  1 00:14:44.509: %SYS-5-CONFIG_I: Configured from console by console
+2026-12-10T21:46:02.922562+00:00 10.0.99.2 2: Dec 10 21:46:02.888: %SYS-5-CONFIG_I: Configured from console by console
+2026-12-10T21:47:07.233461+00:00 10.0.99.22 2: *Mar  1 00:17:05.110: %SYS-5-CONFIG_I: Configured from console by console
+2026-12-10T21:47:45.536012+00:00 10.0.99.22 3: *Mar  1 00:17:43.463: %SYS-5-CONFIG_I: Configured from console by console
+2026-12-10T21:49:27.319020+00:00 10.0.30.1 1: *Mar  1 00:19:25.447: %SYS-5-CONFIG_I: Configured from console by console
+2026-12-10T21:50:04.605020+00:00 10.0.99.1 2: *Mar  1 00:20:02.733: %SYS-5-CONFIG_I: Configured from console by console
+2026-12-10T21:52:30.675010+00:00 10.0.99.22 4: Dec 10 21:52:30.644: %SYS-5-CONFIG_I: Configured from console by console
+Troubleshooting Notes
+Typing end at SW-CORE> prompt: Running end while still in unprivileged user EXEC mode (>) instead of (config)# caused IOS DNS lookup (Translating "end"). Entering enable first and exiting (config)# via end or exit resolves this cleanly.
+
+Switch management SVIs not listed on FastEthernet0/1–24: show ip interface brief on SW-CORE and SW-FLOOR2 only printed physical FastEthernet ports, while management VLAN Vlan99 was used for logging source-interface Vlan99.
+
+Router source interface: Unlike the switches, R-INTERNET routes across multiple networks/subinterfaces (GigabitEthernet0/1.10, 10.0.1.20, 10.0.1.30, 10.0.1.99, GigabitEthernet0/2) and required logging source-interface GigabitEthernet0/1.99 so logs originated from 10.0.99.1.
+
+Unsynced *Mar 1 ... timestamps before NTP converged: Early %SYS-5-CONFIG_I messages carried *Mar 1 ... before NTP synced with 10.0.30.10. Once show ntp status reported Clock is synchronized, stratum 2, reference is 10.0.30.10, subsequent messages (Dec 10 ...) arrived without the leading *.
