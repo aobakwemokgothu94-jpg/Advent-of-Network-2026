@@ -1,0 +1,153 @@
+# Advent of Networking 2026 — Day 11: The Christmas Menu
+
+**Platform:** PingMyNetwork  
+**Target Host:** `SRV-HOTEL` (`st-nic.local/menu.html`)  
+**Flag Captured:** `PMN{EVERY_PAGE_IS_A_FILE}`
+
+---
+
+## Objective
+Investigate a Linux web server hosting the St. Nic hotel staff website, locate the missing Christmas dish across multiple user and system directories, update the live HTML menu file, and verify the updated webpage in the browser.
+
+---
+
+## Walkthrough & Commands Executed
+
+### Chapter 1: Exploring the Web Page
+* **Action:** Inspected the live staff menu at `http://st-nic.local`.
+* **Finding:** The Christmas dish entry was listed as a placeholder.
+* **Q:** *What does the page say after Christmas dish?*  
+  **A:** `To be announced`
+
+---
+
+### Chapter 2: Inside the Server
+* **Action:** Checked the current working directory and listed files in `/root`.
+```bash
+pwd
+# Output: /root
+
+ls
+# Output: notes.txt
+
+cat notes.txt
+# Output:
+# From Sam: the staff site lives in /var/www/html.
+# Chef Buddy keeps his notes in /home/chef.
+```
+* **Q:** *Where are you?*  
+  **A:** `/root`
+* **Q:** *Which file is in this folder?*  
+  **A:** `notes.txt`
+* **Q:** *In which folder is the staff site?*  
+  **A:** `/var/www/html`
+
+---
+
+### Chapter 3: A Page is a File
+* **Action:** Navigated to the web root directory and inspected the menu source code.
+```bash
+cd /var/www/html && ls
+# Output: housekeeping.html  index.html  menu.css  menu.html  orders.html  tabs.html  team.html
+
+cat menu.html
+```
+* **Source Code (`menu.html` before edits):**
+```html
+<!DOCTYPE html>
+<html>
+<head><title>Menu | The St. Nic</title><link rel="stylesheet" href="menu.css"></head>
+<body>
+<h1>Menu of the week</h1>
+<ul>
+  <li>Monday: Pumpkin soup</li>
+  <li>Tuesday: Fish and chips</li>
+  <li>Wednesday: Mushroom risotto</li>
+  <li>Thursday: Beef stew</li>
+  <li>Christmas dish: To be announced</li>
+</ul>
+</body>
+</html>
+```
+* **Q:** *How many files are in `/var/www/html`?*  
+  **A:** `7`
+* **Q:** *Which dish is on the Tuesday line?*  
+  **A:** `Fish and chips`
+
+---
+
+### Chapter 4: The Lost Card
+* **Action:** Followed the trail of notes across `/home/chef`, `/home/daisy`, and `/srv/coldroom`.
+```bash
+# 1. Check Chef Buddy's folder
+cd /home/chef && ls
+# Output: recipes.txt  todo.txt
+
+cat todo.txt
+# Clue: "The card of the Christmas dish is with Daisy, in /home/daisy."
+
+# 2. Check Daisy's folder
+cd /home/daisy && ls
+# Output: card.txt  guests.txt
+
+cat card.txt
+# Clue: "The card of the Christmas dish is in the cold room: /srv/coldroom"
+
+# 3. Check the Cold Room
+cd /srv/coldroom && ls
+# Output: dish.txt
+
+cat dish.txt
+# Output: Christmas dish: Roast turkey with chestnuts
+```
+* **Q:** *In which folder does Chef Buddy keep his notes?*  
+  **A:** `/home/chef`
+* **Q:** *How many files are in `/home/chef`?*  
+  **A:** `2`
+* **Q:** *Who keeps the card of the Christmas dish?*  
+  **A:** `Daisy`
+* **Q:** *In which folder is the card?*  
+  **A:** `/srv/coldroom`
+* **Q:** *Which dish is on the card?*  
+  **A:** `Roast turkey with chestnuts`
+
+---
+
+### Chapter 5: Back to the Page & Final Verification
+* **Action:** Edited `/var/www/html/menu.html` with `nano` to update both the Christmas dish and Chef Buddy's Tuesday menu change (`Fish and chips` → `Fish pie`).
+```bash
+cd /var/www/html
+nano menu.html
+# Saved with Ctrl+O -> Enter, exited with Ctrl+X
+
+cat menu.html
+```
+* **Updated Source Code (`menu.html` after edits):**
+```html
+<!DOCTYPE html>
+<html>
+<head><title>Menu | The St. Nic</title><link rel="stylesheet" href="menu.css"></head>
+<body>
+<h1>Menu of the week</h1>
+<ul>
+  <li>Monday: Pumpkin soup</li>
+  <li>Tuesday: Fish pie</li>
+  <li>Wednesday: Mushroom risotto</li>
+  <li>Thursday: Beef stew</li>
+  <li>Christmas dish: Roast turkey with chestnuts</li>
+</ul>
+</body>
+</html>
+```
+* **Q:** *Which dish is on the Christmas dish line now?*  
+  **A:** `Roast turkey with chestnuts`
+* **Q:** *Which dish is on the Tuesday line now?*  
+  **A:** `Fish pie`
+* **Frontend Verification:** Reloaded `http://st-nic.local` on the Kitchen workstation to confirm the updated menu rendered live and retrieve the completion flag.
+* **Flag:** `PMN{EVERY_PAGE_IS_A_FILE}`
+
+---
+
+## Key Takeaways
+* Web pages served by a web server are standard files stored on the server's filesystem (typically inside `/var/www/html`).
+* Modifying the underlying `.html` file on the server immediately updates what users see in their web browser upon refresh.
