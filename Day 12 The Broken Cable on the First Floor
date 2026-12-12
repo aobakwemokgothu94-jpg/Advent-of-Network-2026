@@ -1,0 +1,51 @@
+# PingMyNetwork: Advent of Networking 2026 — Day 12
+## The Broken Cable on the First Floor
+
+![Lab Completion Preview](preview-day12-completion.png)
+
+### Overview
+Restored multi-VLAN network connectivity between the first-floor switch (`SW-FLOOR1`) and the upstream distribution switch (`SW-FLOOR2`) to allow the **Housekeeping** workstation (`10.0.10.41`, VLAN 10) to resolve and access the internal web server (`st-nic.local`, DNS at `10.0.30.10` in VLAN 30).
+
+---
+
+### Root Cause Analysis
+1. **Unconfigured Trunk Link:** The uplink interface `FastEthernet0/24` on `SW-FLOOR1` and its peer interface `FastEthernet0/24` on `SW-FLOOR2` were not operating as an 802.1Q trunk.
+2. **Spanning Tree Port Type Inconsistency:** Because `SW-FLOOR1` began sending 802.1Q BPDUs on `Fa0/24` while `SW-FLOOR2` remained in access mode (VLAN 20), `SW-FLOOR2` placed `Fa0/24` into a blocking state (`%SPANTREE-7-RECV_1Q_NON_TRUNK` / `%SPANTREE-7-BLOCK_PORT_TYPE`), preventing inter-VLAN traffic from reaching the router and DNS server.
+
+---
+
+### Diagnostic & Resolution Steps
+
+#### 1. Verify Link Status & Neighbor Discovery (`SW-FLOOR1`)
+Confirmed physical link status, discovered the upstream neighbor via Cisco Discovery Protocol (CDP), and verified active trunking VLANs:
+```ios
+SW-FLOOR1# show interfaces status
+SW-FLOOR1# show cdp neighbors
+SW-FLOOR1# show interfaces trunk
+```
+
+#### 2. Configure 802.1Q Trunking on Both Ends
+Enabled trunk mode on `Fa0/24` across both `SW-FLOOR1` and `SW-FLOOR2`:
+```ios
+! On SW-FLOOR1
+SW-FLOOR1# configure terminal
+SW-FLOOR1(config)# interface fa0/24
+SW-FLOOR1(config-if)# switchport mode trunk
+SW-FLOOR1(config-if)# end
+
+! On SW-FLOOR2
+SW-FLOOR2> enable
+SW-FLOOR2# configure terminal
+SW-FLOOR2(config)# interface fa0/24
+SW-FLOOR2(config-if)# switchport mode trunk
+SW-FLOOR2(config-if)# end
+```
+
+#### 3. Verify Endpoint Resolution & Web Access (`Housekeeping`)
+Verified static IP/DNS settings on the `Housekeeping` host (`10.0.10.41` / DNS `10.0.30.10`), allowed 30 seconds for Spanning Tree convergence, and accessed `http://st-nic.local` to retrieve Gloria's Housekeeping list.
+
+---
+
+### Verification & Flag
+* **Trunk Status:** `Fa0/24` — `802.1q` (`trunking`), VLANs `1, 10, 20, 30, 99` forwarding.
+* **Flag:** `PMN{THE_OLD_CABLE_IS_A_TRUNK}`
