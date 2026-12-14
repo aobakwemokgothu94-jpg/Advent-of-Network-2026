@@ -1,0 +1,73 @@
+# Advent of Networking 2026 — Day 14: The Wrong Addresses in the Rooms
+
+## Incident Overview
+Guests in multiple first-floor rooms at **The St. NIC** reported that streaming services (`snowflix.tv`) failed to load with a `DNS_PROBE_FINISHED_NXDOMAIN` / `ERR_NAME_NOT_RESOLVED` error. While initial symptoms pointed toward DNS resolution failure, packet and host-level diagnostics revealed a **rogue DHCP server** operating on the first-floor access switch (`SW-FLOOR1`) and handing out unauthorized IP configurations.
+
+---
+
+## Network Baseline vs. Rogue Configuration
+
+| Parameter | Legitimate Guest Network (`SRV-NET`) | Rogue DHCP Server |
+| :--- | :--- | :--- |
+| **Subnet** | `10.0.20.0/24` | `192.168.1.0/24` |
+| **Default Gateway** | `10.0.20.1` | `192.168.1.1` |
+| **DHCP Server** | `10.0.30.10` | `192.168.1.1` |
+| **DNS Server** | `10.0.30.10` | `192.168.1.1` |
+| **MAC Address** | `6818.6682.7917` (Uplink `Gi0/1`) | `2c-3a-e8-1f-04-b7` (`2c3a.e81f.04b7`) |
+| **Switch Port** | `Gi0/1` | `FastEthernet0/23` (`Fa0/23`) |
+
+---
+
+## Investigation & Troubleshooting Steps
+
+### 1. Client IP & Lease Inspection
+Checked TCP/IP configuration across rooms using `ipconfig` and `ipconfig /all` to compare working and non-working hosts:
+* **Room-203 (Healthy Baseline):** Assigned `10.0.20.100` by legitimate DHCP server `10.0.30.10`.
+* **Affected First-Floor Hosts (3 Rooms):**
+  * **Room-105:** `192.168.1.2` (DHCP/DNS: `192.168.1.1`)
+  * **Room-109:** `192.168.1.3` (DHCP/DNS: `192.168.1.1`)
+  * **Room-104:** `192.168.1.4` (DHCP/DNS: `192.168.1.1`)
+
+### 2. Layer 2 MAC Address Tracing
+1. Queried the local ARP cache on **Room-105** to map the rogue DHCP server IP (`192.168.1.1`) to its physical MAC address:
+   ```cmd
+   arp -a
+   ```
+   * **Rogue MAC Address:** `2c-3a-e8-1f-04-b7`
+2. Connected to **`SW-FLOOR1`**, entered privileged EXEC mode, and inspected the dynamic MAC address table:
+   ```ios
+   SW-FLOOR1> enable
+   SW-FLOOR1# show mac address-table dynamic
+   ```
+   * Located `2c3a.e81f.04b7` on VLAN 20 bound exclusively to interface **`FastEthernet0/23`** (`1` MAC address total on the port).
+
+### 3. Containment & Port Isolation
+Disabled the compromised switch port on `SW-FLOOR1` to block further rogue DHCP offers:
+```ios
+SW-FLOOR1# configure terminal
+SW-FLOOR1(config)# interface FastEthernet0/23
+SW-FLOOR1(config-if)# shutdown
+SW-FLOOR1(config-if)# end
+```
+
+### 4. Lease Renewal & Service Restoration
+1. Attempted `ipconfig /renew` on **Room-105** after shutting down `Fa0/23`, confirming the client could no longer reach `192.168.1.1` (`Unable to contact your DHCP server`).
+2. Released the rogue leases and requested fresh leases via broadcast across all three affected hosts (**Room-105**, **Room-109**, and **Room-104**):
+   ```cmd
+   ipconfig /release
+   ipconfig /renew
+   ipconfig /all
+   ```
+3. Verified restoration of valid network parameters (`10.0.20.x` IP, `10.0.20.1` gateway, `10.0.30.10` DHCP/DNS) and confirmed `snowflix.tv` resolved and loaded properly.
+
+---
+
+## Key Takeaways & Defense-in-Depth
+* **DNS symptoms often mask Layer 2/Layer 3 root causes:** An unreachable or spoofed DNS server configured via DHCP produces standard name-resolution errors (`ERR_NAME_NOT_RESOLVED`).
+* **Unicast vs. Broadcast DHCP Renewal:** Running `ipconfig /renew` alone attempts a unicast renewal to the existing DHCP server; `ipconfig /release` is required to clear a rogue lease and trigger a `DHCPDISCOVER` broadcast.
+* **Mitigation:** Enabling **DHCP Snooping** on access switches (`ip dhcp snooping`) marks client-facing ports as *untrusted* by default, dropping rogue `DHCPOFFER` packets before they reach endpoints.
+
+---
+
+## Completion Flag
+`PMN{WHO_GAVE_ME_THIS_ADDRESS}`
