@@ -1,0 +1,117 @@
+# 🎄 Advent of Networking 2026 — Day 15: Someone Renamed a Switch
+
+**Platform:** PingMyNetwork (`Advent of Networking 2026`)  
+**Topic:** Cisco IOS Device Hardening, Running Configuration Auditing & Password Encryption  
+**Target Devices:** `SW-RESTAURANT` (compromised as `SANTA-WAS-HERE`), `SW-CORE`, `SW-LOBBY`  
+**Status:** ✅ Completed (`PMN{READ_THE_RUNNING_CONFIG}`)
+
+---
+
+## 📋 Scenario Overview
+
+During routine checks at the hotel restaurant, the main access switch (`SW-RESTAURANT`) was found renamed to `SANTA-WAS-HERE`. An unauthorized party used the weak, publicly posted reception Wi-Fi password (`JingleBells`)—which was reused as the switch's Privileged EXEC password—to gain administrative access and create a rogue local user account (`santa`).
+
+### Objectives
+1. Identify the modified hostname via the Cisco IOS CLI.
+2. Audit the `running-config` across all three hotel switches (`SANTA-WAS-HERE`, `SW-CORE`, and `SW-LOBBY`) to assess credential exposure.
+3. Remediate `SW-RESTAURANT` by restoring its original hostname, removing the unauthorized user, replacing the plaintext `enable password` with an encrypted `enable secret`, and verifying the changes.
+
+---
+
+## 🔍 Phase 1: Reconnaissance & Multi-Switch Audit
+
+### 1. Accessing Privileged EXEC Mode & Viewing Configuration
+Using the known reception password (`JingleBells`), administrative access was obtained to inspect the active configuration:
+
+```ios
+SANTA-WAS-HERE> enable
+Password: 
+SANTA-WAS-HERE# show running-config
+```
+
+### 2. Multi-Switch Security Audit Findings
+All three hotel switches were inspected using `show running-config` to compare local user accounts and password storage mechanisms:
+
+| Switch Name | Local User Configured? | Enable Authentication Line | Password Storage Type | Security Risk |
+| :--- | :--- | :--- | :--- | :--- |
+| **`SANTA-WAS-HERE`** | Yes (`username santa privilege 15 secret 5 ...`) | `enable password JingleBells` | Plaintext (Type 0) | **Critical** — Unauthorized admin user + readable password |
+| **`SW-CORE`** | No | `enable password JingleBells` | Plaintext (Type 0) | **High** — Readable password shared with guest Wi-Fi |
+| **`SW-LOBBY`** | No | `enable password JingleBells` | Plaintext (Type 0) | **High** — Readable password shared with guest Wi-Fi |
+
+#### Key Audit Takeaways
+* **Plaintext vs. Encrypted:** Cisco IOS stores passwords configured with `enable password` in cleartext inside `running-config`, allowing anyone with read access to view them. In contrast, `enable secret` uses a cryptographic hash (MD5 Type 5), rendering the password unreadable in the configuration file.
+* **Audit Answers:**
+  * Compromised Hostname: `SANTA-WAS-HERE`
+  * Unauthorized User: `santa`
+  * Keyword before `JingleBells`: `password`
+  * Keyword on `santa` line: `secret`
+  * Switches with a local user: `1`
+  * Switches with a readable password: `3`
+
+---
+
+## 🛠️ Phase 2: Remediation & Hardening (`SW-RESTAURANT`)
+
+To secure the restaurant switch, four configuration changes were applied in Global Configuration mode using the `no` prefix to negate insecure/unauthorized entries:
+
+```ios
+SANTA-WAS-HERE# configure terminal
+SANTA-WAS-HERE(config)# hostname SW-RESTAURANT
+SW-RESTAURANT(config)# no username santa
+SW-RESTAURANT(config)# enable secret Reindeer-25
+SW-RESTAURANT(config)# no enable password
+SW-RESTAURANT(config)# end
+```
+
+### Command Breakdown
+
+| Command | Purpose |
+| :--- | :--- |
+| `configure terminal` | Enters Global Configuration mode (`(config)#`). |
+| `hostname SW-RESTAURANT` | Restores the switch's proper operational identifier. |
+| `no username santa` | Removes the unauthorized privilege level 15 user account. |
+| `enable secret Reindeer-25` | Configures a new, cryptographically hashed Privileged EXEC password. |
+| `no enable password` | Deletes the legacy plaintext `enable password JingleBells` line. |
+| `end` | Exits Global Configuration mode back to Privileged EXEC mode (`#`). |
+
+---
+
+## ✅ Phase 3: Verification & Flag Capture
+
+To confirm the new secret functioned properly and the rogue entries were completely purged, the session was terminated and re-authenticated:
+
+```ios
+SW-RESTAURANT# exit
+
+SW-RESTAURANT con0 is now available
+Press RETURN to get started.
+
+SW-RESTAURANT> enable
+Password: 
+SW-RESTAURANT# show running-config
+```
+
+### Verified Configuration Output
+```ios
+!
+hostname SW-RESTAURANT
+!
+boot-start-marker
+boot-end-marker
+!
+enable secret 5 \$1TEVR03v108Xqtw9W05a0CZ28U1
+!
+no aaa new-model
+!
+```
+
+* **Lab Flag:** `PMN{READ_THE_RUNNING_CONFIG}`
+
+---
+
+## 📸 Lab Visuals & Proof of Completion
+
+* `![Initial Switch Recon](screenshots/day15-01-recon.png)` — *Inspecting `SANTA-WAS-HERE` running configuration.*
+* `![Multi-Switch Audit](screenshots/day15-02-audit.png)` — *Auditing `SW-CORE` and `SW-LOBBY` for plaintext credentials.*
+* `![Hardened Configuration](screenshots/day15-03-remediation.png)` — *Verifying `SW-RESTAURANT` hostname restoration and hashed `enable secret`.*
+* `![Lab Completion](screenshots/day15-04-completed.png)` — *Day 15 completed with 14-day streak.*
