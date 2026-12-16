@@ -1,0 +1,56 @@
+# Day 16: The Empty Backups Folder
+
+**Platform:** PingMyNetwork — Advent of Networking 2026  
+**Device:** `SW-LOBBY` (Cisco IOS Switch)  
+**TFTP Server:** `10.0.30.10` (`SRV-NET`)  
+**Client:** Reception Workstation (`http://st-nic.local`)  
+
+---
+
+## Lab Walkthrough & Commands
+
+```ios
+! 1. Attempt TFTP restore and verify network connectivity
+SW-LOBBY# copy tftp: running-config
+Address or name of remote host []? 10.0.30.10
+Source filename []? sw-lobby.config
+Destination filename [running-config]? 
+%Error opening tftp://10.0.30.10/sw-lobby.config (No such file or directory)
+
+! 2. Inspect VLAN assignments and interface mappings
+SW-LOBBY# show vlan brief
+! Output:
+! VLAN Name                             Status    Ports
+! ---- -------------------------------- --------- -------------------------------
+! 1    default                          active    Gi0/2
+! 10   STAFF                            active    Fa0/1, Fa0/3 - Fa0/24
+! 20   GUESTS                           active    Fa0/2
+! 30   SERVERS                          active    
+! 99   MGMT                             active    
+
+! 3. Reassign Fa0/2 from VLAN 20 (GUESTS) back to VLAN 10 (STAFF)
+SW-LOBBY# configure terminal
+SW-LOBBY(config)# interface FastEthernet0/2
+SW-LOBBY(config-if)# switchport access vlan 10
+SW-LOBBY(config-if)# end
+
+! 4. Verify updated VLAN membership
+SW-LOBBY# show vlan brief
+
+! 5. Back up the working running-config to the TFTP server
+SW-LOBBY# copy running-config tftp:
+Address or name of remote host []? 10.0.30.10
+Destination filename [SW-LOBBY-confg]? 
+!!
+3534 bytes copied in 0.156 secs (22654 bytes/sec)
+```
+
+---
+
+## Verification & Flag
+
+Reloaded `http://st-nic.local` in Chrome on the Reception workstation. Connectivity was restored and the internal portal loaded successfully.
+
+```text
+PMN{ALWAYS_KEEP_A_BACKUP}
+```
