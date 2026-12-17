@@ -1,0 +1,65 @@
+Lab Report: Securing Internal Staff Networks with Cisco Extended ACLs
+
+Event: Advent of Networking 2026 — The Free Upgrade (PingMyNetwork)
+Focus Areas: Network Segmentation, Cisco IOS Extended Access Control Lists (ACLs), Router-on-a-Stick Subinterfaces, Implicit Deny Mitigation
+
+1. Scenario & Problem Statement
+
+Guests connected to the hotel room VLAN (10.0.20.0/24) could reach the internal staff booking administration server (10.0.30.20), allowing unauthorized modifications to guest reservations (such as booking B-1204 for the Presidential Suite).
+Objective: Block guest room traffic from reaching the internal staff server (10.0.30.20) at the gateway router (R-INTERNET) while preserving general internet access (snowflix.tv / DNS) for hotel guests.
+
+2. Network Topology & Discovery
+
+
+Component	Role	IP Address / Subnet	Interface
+Room-105
+	Guest Endpoint (VLAN 20)	10.0.20.0/24	Client NIC
+R-INTERNET
+	Core Gateway / Router-on-a-Stick	10.0.20.1	GigabitEthernet0/1.20
+Staff Site Server
+	Internal Bookings Admin Server	10.0.30.20	GigabitEthernet0/1.30 (10.0.30.1)
+
+
+Path & Interface Verification
+
+1. Route Tracing: Executed tracert 10.0.30.20 from Room-105, identifying 10.0.20.1 as the first-hop gateway intercepting traffic between the guest network and the staff server.
+2. Interface Mapping: Ran show ip interface brief on R-INTERNET to confirm 10.0.20.1 resides on subinterface GigabitEthernet0/1.20.
+
+3. Implementation & Troubleshooting Workflow
+
+
+Phase 1: Blocking Unauthorized Staff Server Access
+
+Applied an inbound Extended ACL (100) on GigabitEthernet0/1.20 to drop traffic originating from 10.0.20.0/24 destined for 10.0.30.20 as close to the source as possible:
+ios
+R-INTERNET# configure terminal
+R-INTERNET(config)# access-list 100 deny ip 10.0.20.0 0.0.0.255 host 10.0.30.20
+R-INTERNET(config)# interface GigabitEthernet0/1.20
+R-INTERNET(config-if)# ip access-group 100 in
+R-INTERNET(config-if)# end
+Use code with caution.
+• Verification: Pinging 10.0.30.20 from Room-105 returned Reply from 10.0.20.1: Destination net unreachable, confirming the gateway dropped the traffic.
+
+Phase 2: Resolving the Implicit Deny Outage
+
+• Symptom: After applying the single deny rule, browsing to snowflix.tv from Room-105 failed with ERR_NAME_NOT_RESOLVED.
+• Root Cause: Every Cisco IOS ACL ends with an invisible deny ip any any (implicit deny). Because no explicit permit statement existed, DNS queries and outbound internet traffic from VLAN 20 were dropped.
+• Remediation: Appended an explicit permit ip any any rule to allow legitimate guest traffic:
+ios
+R-INTERNET# configure terminal
+R-INTERNET(config)# access-list 100 permit ip any any
+R-INTERNET(config)# end
+Use code with caution.
+• Final Verification: Reloaded snowflix.tv from Room-105; DNS resolution and web access succeeded, confirming granular segmentation without service disruption.
+
+4. Key Takeaways & Evidence
+
+• Extended ACL Placement: Extended ACLs should be placed as close to the source (in on GigabitEthernet0/1.20) as possible to prevent unauthorized packets from traversing the router unnecessarily.
+• Implicit Deny Awareness: Always pair specific deny rules with explicit permit statements to avoid breaking essential services like DNS (ERR_NAME_NOT_RESOLVED).
+• Lab Flag: PMN{ONE_RULE_DENIES_THE_REST_PASSES}
+
+Screenshot Previews
+
+• ![Tracert and Interface Verification](./screenshots/01-tracert-interface-brief.png)
+• ![Extended ACL Blocking Staff Server](./screenshots/02-acl-ping-unreachable.png)
+• ![Implicit Deny DNS Error vs Restored Access](./screenshots/03-implicit-deny-resolved.png)
