@@ -1,0 +1,150 @@
+# 🏨 Advent of Networking 2026 — Day 18: The Full Hotel
+
+![Platform](https://shields.io)
+![Topic](https://shields.io)
+![Device](https://shields.io)
+![Status](https://shields.io)
+
+## 📋 Overview
+In **Day 18: The Full Hotel**, guests in early-arriving rooms (`Room-105` and `Room-203`) can access `snowflix.tv`, while later guests (`Suite-301`) experience browser timeouts (`ERR_CONNECTION_TIMED_OUT`). 
+
+Through host diagnostics and Cisco IOS NAT inspection on the border router (`R-INTERNET`), the root cause was identified as **Dynamic NAT Pool Exhaustion**: a 2-address public IP pool (`203.0.113.3`–`203.0.113.4`) was mapped 1-to-1 to the first two active hosts, leaving zero public IP addresses for `Suite-301`. Reconfiguring the guest NAT rule to use **NAT Overload (PAT)** allowed all rooms to share public IP addresses via unique TCP/UDP source ports.
+
+---
+
+## 🏗️ Network Topology & Addressing
+
+| Device / Zone | Interface / Role | Private IP (`Inside Local`) | Public IP (`Inside Global`) | Status Before Fix |
+| :--- | :--- | :--- | :--- | :--- |
+| **Room-105** | Guest Client | `10.0.20.107` | `203.0.113.3` | ✅ Online |
+| **Room-203** | Guest Client | `10.0.20.103` | `203.0.113.4` | ✅ Online |
+| **Suite-301** | Guest Client | `10.0.20.106` | *None (Pool Exhausted)* | ❌ `ERR_CONNECTION_TIMED_OUT` |
+| **R-INTERNET** | Border Router (`Gi0/1.20`) | `10.0.20.1` (Default Gateway) | `203.0.113.3 – 203.0.113.4` (`Pool GUESTS`) | ⚠️ Dynamic NAT (No Overload) |
+| **Snowflix** | External Web Server | — | `198.51.100.10:80` | 🌐 Target Service |
+
+---
+
+## 🔍 Phase 1: Endpoint & Connectivity Triage
+
+### 1. Browser & Gateway Verification (`Suite-301`)
+* **Symptom:** Opening `http://snowflix.tv` in Chrome on `Suite-301` failed with **`ERR_CONNECTION_TIMED_OUT`**, while 2 of the 3 rooms loaded the site successfully.
+* **Network Configuration Check (`ipconfig`):**
+  ```cmd
+  C:\Users\Guest> ipconfig
+  Default Gateway . . . . . . . . . : 10.0.20.1
+  ```
+* **Reachability Tests (`ping`):**
+  * `ping 10.0.20.1` → **4/4 packets received** (Local LAN & gateway connectivity intact).
+  * `ping snowflix.tv` → **0/4 packets received** under full NAT contention (External NAT translation blocked).
+
+---
+
+## 🛠️ Phase 2: NAT Table & Pool Audit (`R-INTERNET`)
+
+### 1. Inspecting Active Translations
+```ios
+R-INTERNET# show ip nat translations
+Pro Inside global          Inside local          Outside local         Outside global
+tcp 203.0.113.4:24461      10.0.20.103:24461     198.51.100.10:80      198.51.100.10:80
+--- 203.0.113.4            10.0.20.103           ---                   ---
+tcp 203.0.113.3:27834      10.0.20.107:27834     198.51.100.10:80      198.51.100.10:80
+--- 203.0.113.3            10.0.20.107           ---                   ---
+```
+* **Finding:** Two standalone (`---`) 1-to-1 dynamic mappings locked both public IPs exclusively to `10.0.20.103` (`Room-203`) and `10.0.20.107` (`Room-105`).
+
+### 2. Inspecting NAT Pool Capacity
+```ios
+R-INTERNET# show ip nat statistics
+Total active translations: 2 (0 static, 2 dynamic; 2 extended)
+Outside interfaces:
+  GigabitEthernet0/0
+Inside interfaces:
+  GigabitEthernet0/1.10, GigabitEthernet0/1.20, GigabitEthernet0/1.30, GigabitEthernet0/1.99
+Hits: 36  Misses: 3
+Dynamic mappings:
+-- Inside Source
+[Id: 1] access-list 1 interface GigabitEthernet0/0 refcount 0
+[Id: 2] access-list 20 pool GUESTS refcount 2
+ pool GUESTS: netmask 255.255.255.248
+   start 203.0.113.3 end 203.0.113.4
+   type generic, total addresses 2, allocated 2 (100%), misses 3
+```
+* **Root Cause:**
+  * Staff traffic (`access-list 1`) used interface PAT (`overload`), allowing unlimited staff devices.
+  * Guest traffic (`access-list 20`) used standard Dynamic NAT (`pool GUESTS`) with **2 total addresses** and **2 allocated (100%)**, generating `misses 3` whenever `Suite-301` attempted outbound connections.
+
+---
+
+## ⚠️ Troubleshooting Log: Case-Sensitive Pool Naming
+During reconfiguration, entering the pool name in lowercase (`guests`) caused Cisco IOS to reference a non-existent pool, leaving the NAT table empty when testing `Room-105`:
+```ios
+! ❌ Incorrect (lowercase 'guests' does not match 'GUESTS')
+R-INTERNET(config)# ip nat inside source list 20 pool guests overload
+
+! ✅ Remediation: Remove mismatched rule and apply exact uppercase pool name
+R-INTERNET(config)# no ip nat inside source list 20 pool guests overload
+R-INTERNET(config)# ip nat inside source list 20 pool GUESTS overload
+```
+
+---
+
+## 🚀 Phase 3: Remediation (Configuring PAT / NAT Overload)
+
+### Cisco IOS Configuration Applied
+```ios
+R-INTERNET# configure terminal
+R-INTERNET(config)# no ip nat inside source list 20 pool GUESTS
+Dynamic mapping in use, do you want to delete all entries? [no]: yes
+R-INTERNET(config)# ip nat inside source list 20 pool GUESTS overload
+R-INTERNET(config)# end
+```
+
+### Post-Fix Verification (`Room-105` & `Suite-301`)
+1. Reloaded `snowflix.tv` on `Room-105` and verified port-based translation on `R-INTERNET`:
+   ```ios
+   R-INTERNET# show ip nat translations
+   Pro Inside global          Inside local          Outside local         Outside global
+   tcp 203.0.113.3:51591      10.0.20.107:51591     198.51.100.10:80      198.51.100.10:80
+   tcp 203.0.113.3:32380      10.0.20.106:32380     198.51.100.10:80      198.51.100.10:80
+   ```
+   * Standalone `---` host-locking entries disappeared; `Room-105` (`51591`) and `Suite-301` (`32380`) now share `203.0.113.3` via unique TCP source ports.
+2. Opened `snowflix.tv` in Chrome on **`Suite-301`**—the page loaded immediately and revealed the completion flag.
+
+---
+
+## 🏁 Lab Flag & Key Takeaways
+
+* **Flag:** `PMN{ONE_ADDRESS_FOR_EVERY_GUEST}`
+* **Key Takeaways:**
+  1. **Dynamic NAT vs. PAT:** Standard Dynamic NAT scales 1-to-1 with public IP pool size; adding **`overload`** enables Port Address Translation (PAT), multiplexing thousands of private sessions behind a single public IP using Layer 4 port numbers.
+  2. **IOS Case Sensitivity:** While Cisco IOS commands are case-insensitive, user-defined identifiers such as **NAT pool names** (`GUESTS`) and ACL names are strictly case-sensitive.
+
+---
+
+## 📁 Repository Structure Preview
+```text
+advent-of-networking-2026/
+├── day-17-extended-acl/
+│   └── README.md
+└── day-18-the-full-hotel/
+    ├── README.md
+    └── configs/
+        └── r-internet-pat-fix.ios
+```
+
+---
+
+## 📣 Portfolio / LinkedIn Post Preview
+> **Day 18 of Advent of Networking 2026: Troubleshooting Dynamic NAT Pool Exhaustion 🏨🌐**
+>
+> Today's scenario simulated a full hotel where the first two rooms could browse the web (`snowflix.tv`), while `Suite-301` hit `ERR_CONNECTION_TIMED_OUT` despite reaching its default gateway (`10.0.20.1`).
+>
+> **🔍 Root Cause Analysis:**
+> * `show ip nat translations` & `show ip nat statistics` on `R-INTERNET` revealed a 2-IP public pool (`GUESTS`: `203.0.113.3–203.0.113.4`) at **100% allocation** with 1-to-1 dynamic mappings (`---`), dropping new outbound translations (`misses 3`).
+> * Meanwhile, internal staff traffic used interface PAT (`overload`) without issue.
+>
+> **🛠️ Fix & Troubleshooting Lesson:**
+> * Replaced the 1-to-1 dynamic rule with **NAT Overload (PAT)**: `ip nat inside source list 20 pool GUESTS overload` (catching a classic Cisco IOS gotcha along the way—NAT pool names like `GUESTS` are strictly case-sensitive!).
+> * Verified shared public IP translation via TCP source ports, bringing `Suite-301` online immediately.
+>
+> #Networking #CCNA #CCNP #CiscoIOS #NAT #PAT #Troubleshooting #AdventOfNetworking
