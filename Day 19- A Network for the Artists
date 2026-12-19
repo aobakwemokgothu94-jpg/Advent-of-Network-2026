@@ -1,0 +1,197 @@
+1. Day 19: A Network for the Artists
+Topology & Credentials
+Devices: Stage (Windows PC), Reception (Staff PC), SW-BALLROOM, SW-CORE, R-INTERNET, SRV-NET
+
+Passwords: SW-CORE (JingleBells), R-INTERNET (JingleBells)
+
+Target VLAN: 40 (ARTISTS), Gateway 10.0.40.1/24, DHCP Relay/Server 10.0.30.10, Pool Range 10.0.40.100 (20 users)
+
+Staff Subnet: 10.0.10.0/24 (Reception: 10.0.10.12)
+
+Initial State & Answers
+Initial Stage IPv4 address (APIPA): 169.254.161.186
+
+Initial SW-BALLROOM VLAN of Fa0/5: STAFF
+
+SW-CORE trunk to SW-BALLROOM: Fa0/3 (initially allowed VLANs: 10,20,30,99)
+
+Initial DHCP pools on SRV-NET: 1
+
+R-INTERNET GigabitEthernet0/1.40 IP: 10.0.40.1
+
+Initial ports in VLAN 40 on SW-BALLROOM: 0
+
+Configuration Commands
+Plaintext
+! SW-CORE
+enable
+configure terminal
+vlan 40
+name ARTISTS
+interface FastEthernet0/3
+switchport trunk allowed vlan add 40
+end
+show interfaces trunk
+
+! SW-BALLROOM
+enable
+configure terminal
+vlan 40
+name ARTISTS
+interface FastEthernet0/5
+switchport mode access
+switchport access vlan 40
+end
+show vlan brief
+
+! R-INTERNET
+enable
+configure terminal
+access-list 101 deny ip 10.0.40.0 0.0.0.255 10.0.10.0 0.0.0.255
+access-list 101 permit ip any any
+interface GigabitEthernet0/1.40
+ip access-group 101 in
+end
+show ip interface GigabitEthernet0/1.40
+SRV-NET DHCP Pool Configuration
+Pool Name: ARTISTS
+
+Default Gateway: 10.0.40.1
+
+DNS Server: 10.0.30.10
+
+Start IP Address: 10.0.40.100
+
+Subnet Mask: 255.255.255.0
+
+Max Users: 20
+
+Total Pools After Addition: 2
+
+Post-Change Answers & Verification
+Fa0/5 VLAN name: ARTISTS
+
+Allowed VLANs on Fa0/3: 10,20,30,40,99
+
+Stage IPv4 address after DHCP renewal: 10.0.40.100 (255.255.255.0, Gateway 10.0.40.1)
+
+Packets received from Reception (10.0.10.12) before ACL: 4
+
+Device routing between VLAN 40 and VLAN 10: R-INTERNET
+
+Lab flag after ACL (ping 10.0.10.12): PMN{VLAN_40_END_TO_END}
+
+Terminal Execution Previews
+Plaintext
+SW-BALLROOM#configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW-BALLROOM(config)#vlan 40
+SW-BALLROOM(config-vlan)#name ARTISTS
+SW-BALLROOM(config-vlan)#end
+*Mar  1 00:17:03.972: %SYS-5-CONFIG_I: Configured from console by console
+Plaintext
+C:\Users\User>ipconfig
+
+Windows IP Configuration
+
+Ethernet adapter Ethernet:
+
+   Connection-specific DNS Suffix  . : 
+   Link-local IPv6 Address . . . . . : fe80::2069:76ff:fe48:1728%2
+   IPv4 Address. . . . . . . . . . . : 10.0.40.100
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 10.0.40.1
+Plaintext
+R-INTERNET#show ip interface GigabitEthernet0/1.40
+GigabitEthernet0/1.40 is up, line protocol is up
+  Internet address is 10.0.40.1/24
+  Broadcast address is 255.255.255.55
+  Address determined by non-volatile memory
+  MTU is 1500 bytes
+  Helper address is 10.0.30.10
+  Outgoing access list is not set
+  Inbound  access list is 101
+Plaintext
+PMN{VLAN_40_END_TO_END}
+2. Day 19 Side Quest: OSPF Reachability Repair
+Topology & Targets
+Routers: R-HQ (172.16.0.1, Area 0 / Area 50 ABR), R-STNIC (172.16.0.2, Area 50), R-LODGE (172.16.0.3, Area 50)
+
+Hosts: Office (172.16.50.x), Bookings Server (172.16.10.20), Lodge PC (172.16.60.10)
+
+Constraint: Office must reach 172.16.10.20, and R-HQ must retain reachability to 172.16.60.10.
+
+Fault Analysis
+tracert 172.16.10.20 from Office traversed 172.16.50.1 -> 172.16.255.6 and timed out at hop 3.
+
+Last router before fix: R-LODGE
+
+R-LODGE had 172.16.10.0/24 directly connected on GigabitEthernet0/2 (172.16.10.1/24) and advertised into OSPF Area 50.
+
+Connected route administrative distance (0) superseded OSPF (110), causing R-LODGE to capture and blackhole traffic destined for 172.16.10.20.
+
+Remediation Commands
+Plaintext
+! R-LODGE: remove OSPF network advertisement & reset process
+enable
+configure terminal
+router ospf 1
+ no network 172.16.10.0 0.0.0.255 area 50
+end
+clear ip ospf process
+yes
+
+! R-LODGE: shut down shadowing interface
+configure terminal
+interface GigabitEthernet0/2
+shutdown
+end
+
+! Verification commands
+show ip ospf neighbor
+show ip route 172.16.10.20
+Plaintext
+! R-HQ: verify lodge reachability & bookings server reachability
+ping 172.16.60.10
+ping 172.16.10.20
+Terminal Execution Previews
+Plaintext
+C:\Users\User>tracert 172.16.10.20
+
+Tracing route to 172.16.10.20 over a maximum of 30 hops
+
+  1    57 ms    26 ms    26 ms  172.16.50.1
+  2    36 ms    36 ms    43 ms  172.16.255.6
+  3     *        *        *     Request timed out.
+  4     *        *        *     Request timed out.
+Plaintext
+R-HQ#ping 172.16.60.10
+Type escape sequence to abort.
+Sending 5, 100-byte ICMP Echos to 172.16.60.10, timeout is 2 seconds:
+!!!!!
+Success rate is 100 percent (5/5), round-trip min/avg/max = 24/36/56 ms
+R-HQ#ping 172.16.10.20
+Type escape sequence to abort.
+Sending 5, 100-byte ICMP Echos to 172.16.10.20, timeout is 2 seconds:
+.!!!!
+Success rate is 80 percent (4/5), round-trip min/avg/max = 9/16/24 ms
+Plaintext
+R-LODGE#show ip route 172.16.10.20
+Routing entry for 172.16.10.0/24
+  Known via "connected", distance 0, metric 0 (connected, via interface)
+  Routing Descriptor Blocks:
+  * directly connected, via GigabitEthernet0/2
+      Route metric is 0, traffic share count is 1
+R-LODGE#configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+R-LODGE(config)#interface GigabitEthernet0/2
+R-LODGE(config-if)#shutdown
+R-LODGE(config-if)#end
+*Mar  1 00:19:07.351: %SYS-5-CONFIG_I: Configured from console by console
+*Mar  1 00:19:07.960: %LINK-5-CHANGED: Interface GigabitEthernet0/2, changed state to administratively down
+*Mar  1 00:19:08.960: %LINEPROTO-5-UPDOWN: Line protocol on Interface GigabitEthernet0/2, changed state to down
+R-LODGE#PMN{NOTHING_LASTS_LIKE_A_TEST}
+Side Quest Answers
+Router where pings ended before fix: R-LODGE
+
+Flag: PMN{NOTHING_LASTS_LIKE_A_TEST}
