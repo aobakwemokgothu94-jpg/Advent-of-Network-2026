@@ -1,0 +1,101 @@
+Day 20: The Missing Nutcracker — Advent of Networking 2026
+· 4 chapters · Streak: 19 days · Flag: PMN{THE_SWITCH_KNOWS_THE_TIME}
+
+Overview
+Hands-on syslog and NTP synchronization lab on Ping My Network. The objective was to inspect log rotation volume on the syslog server (SRV-NET, 10.0.30.10), eliminate unsynchronized * clock prefixes on Cisco IOS switches (SW-LOBBY and SW-CORE), confirm NTP convergence, and persist configurations across reboots.
+
+Lab Topology & Roles
+SRV-NET (10.0.30.10): Centralized syslog collector and NTP time server.
+
+SW-LOBBY: Access/lobby switch; initial clock showed *00:08:29.564 UTC Mon Mar 1 1993 (%NTP is not enabled.).
+
+SW-CORE: Core switch; initial clock showed *00:22:23.155 UTC Mon Mar 1 1993 (%NTP is not enabled.).
+
+Execution & Verification Log
+1. Syslog Line Counts (SRV-NET)
+Bash
+wc -l /var/log/syslog*
+Plaintext
+   18 /var/log/syslog
+   42 /var/log/syslog.1
+   48 /var/log/syslog.2
+   48 /var/log/syslog.3
+   48 /var/log/syslog.4
+   44 /var/log/syslog.5
+   44 /var/log/syslog.6
+  292 total
+Today's file (/var/log/syslog): 18 lines
+
+Combined total across all 7 files: 292 lines
+
+2. NTP Configuration & Sync (SW-LOBBY)
+Code snippet
+enable
+configure terminal
+ntp server 10.0.30.10
+exit
+show ntp status
+show clock
+Plaintext
+*Mar  1 00:19:47.454: %SYS-5-CONFIG_I: Configured from console by console
+Clock is unsynchronized, stratum 16, no reference clock
+...
+*00:20:07.206 UTC Mon Mar 1 1993
+Leading clock indicator before sync: *
+
+Post-sync NTP status word after Clock is: synchronized
+
+Post-sync syslog timestamp star check: no
+
+3. NTP Configuration & Persistence (SW-CORE & SW-LOBBY)
+Code snippet
+enable
+configure terminal
+ntp server 10.0.30.10
+end
+show ntp status
+write memory
+Plaintext
+*Mar  1 00:24:17.596: %SYS-5-CONFIG_I: Configured from console by console
+Clock is unsynchronized, stratum 16, no reference clock
+Saved SW-CORE and SW-LOBBY startup configurations to NVRAM.
+
+Captured flag: PMN{THE_SWITCH_KNOWS_THE_TIME}
+
+Troubleshooting Notes
+User EXEC rejection: Running ntp server 10.0.30.10 at SW-LOBBY> returned % Invalid input detected at '^' marker. Enter enable and configure terminal first.
+
+Unintended DNS lookup on mistyped EXEC command: Typing end at SW-LOBBY> or SW-CORE> triggered domain resolution (Translating "end"). Use Ctrl+Z or exit from config mode instead.
+
+Polling delay: Right after ntp server 10.0.30.10, show ntp status briefly reports unsynchronized (stratum 16) until the NTP poll completes.
+
+Terminal & Lab Previews
+Preview A — Syslog Rotation Check (SRV-NET)
+Plaintext
+root@SRV-NET:~# wc -l /var/log/syslog*
+   18 /var/log/syslog
+   42 /var/log/syslog.1
+   48 /var/log/syslog.2
+   48 /var/log/syslog.3
+   48 /var/log/syslog.4
+   44 /var/log/syslog.5
+   44 /var/log/syslog.6
+  292 total
+Preview B — Initial Clock & Config-Mode Guard (SW-LOBBY)
+Plaintext
+SW-LOBBY>show clock
+*00:08:29.564 UTC Mon Mar 1 1993
+SW-LOBBY>ntp server 10.0.30.10
+          ^
+% Invalid input detected at '^' marker.
+SW-LOBBY>show ntp status
+%NTP is not enabled.
+Preview C — NTP Server Assignment & Syslog Trigger (SW-LOBBY / SW-CORE)
+Plaintext
+SW-LOBBY(config)#ntp server 10.0.30.10
+SW-LOBBY(config)#exit
+*Mar  1 00:19:47.454: %SYS-5-CONFIG_I: Configured from console by console
+Preview D — Completion & Flag Capture
+Plaintext
+Day 20: The Missing Nutcracker | 4 chapters | Streak: 19
+Flag: PMN{THE_SWITCH_KNOWS_THE_TIME}
