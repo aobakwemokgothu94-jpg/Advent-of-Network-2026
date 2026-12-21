@@ -1,0 +1,79 @@
+# Advent of Networking 2026 — Day 21: The Christmas Market
+
+**Platform:** PingMyNetwork  
+**Topics:** Static Routing, Default Routing (`0.0.0.0/0`), Network Address Translation (NAT), Cisco IOS CLI, Path Diagnostics  
+
+---
+
+## Scenario Overview
+Jack Frost's point-of-sale terminal (**Stand**, `10.0.50.10`) in the Christmas Market chalet could not reach the hotel's Bar Tabs web server (`10.0.30.20` / `st-nic.local/tabs.html`) or external internet services (`snowflix.tv`). 
+
+Investigation revealed three root causes:
+1. Missing two-way static routes between the chalet router (`R-CHALET`) and the hotel core router (`R-INTERNET`).
+2. No default route (`0.0.0.0/0`) on `R-CHALET` for external internet traffic.
+3. The chalet subnet (`10.0.50.0/24`) was excluded from `R-INTERNET`'s NAT access control list and inside interface configuration.
+
+---
+
+## Network Addressing Summary
+
+| Device / Interface | IP Address / Subnet | Role |
+| :--- | :--- | :--- |
+| **Stand (POS Terminal)** | `10.0.50.10/24` | Chalet client workstation |
+| **R-CHALET (LAN)** | `10.0.50.1/24` | Default gateway for Stand |
+| **R-CHALET (WAN)** | `10.0.255.2/30` | Transit link to `R-INTERNET` |
+| **R-INTERNET (Chalet Link - Gi0/2)** | `10.0.255.1/30` | Transit link to `R-CHALET` |
+| **R-INTERNET (Public NAT IP)** | `203.0.113.2` | Inside global NAT translation IP |
+| **Hotel Web Server** | `10.0.30.20/24` | Hosts `st-nic.local/tabs.html` |
+
+---
+
+## Diagnostics & Resolution
+
+### 1. Two-Way Static Routing
+Initial `tracert 10.0.30.20` from **Stand** failed at `10.0.50.1` (`Destination host unreachable`) because `R-CHALET` lacked a route to `10.0.30.0/24`. After adding the outbound route, `R-INTERNET` dropped return traffic because it lacked a route back to `10.0.50.0/24`.
+
+**`R-CHALET` Configuration:**
+```ios
+enable
+configure terminal
+ip route 10.0.30.0 255.255.255.0 10.0.255.1
+end
+Use code with caution.
+R-INTERNET Configuration:
+ios
+enable
+configure terminal
+ip route 10.0.50.0 255.255.255.0 10.0.255.2
+end
+Use code with caution.
+
+2. Default Route (Gateway of Last Resort)
+
+tracert snowflix.tv failed at 10.0.50.1 (Destination net unreachable) because R-CHALET had no route for unknown external networks.
+R-CHALET Configuration:
+ios
+configure terminal
+ip route 0.0.0.0 0.0.0.0 10.0.255.1
+end
+Use code with caution.
+
+3. NAT Rule & Inside Interface Configuration
+
+External pings to snowflix.tv (198.51.100.10) timed out (100% packet loss) because 10.0.50.0/24 was missing from Standard IP access list 1 and GigabitEthernet0/2 was not marked as ip nat inside.
+R-INTERNET Configuration:
+ios
+configure terminal
+access-list 1 permit 10.0.50.0 0.0.0.255
+interface GigabitEthernet0/2
+ip nat inside
+end
+Use code with caution.
+
+Verification
+
+• show ip route (R-CHALET): Confirmed S 10.0.30.0/24 and S* 0.0.0.0/0 [1/0] via 10.0.255.1.
+• tracert 10.0.30.20 (Stand): Verified full 3-hop path (10.0.50.1 → 10.0.255.1 → 10.0.30.20).
+• show ip nat translations (R-INTERNET): Confirmed private IP 10.0.50.10 translated to public IP 203.0.113.2.
+• Application Access: Successfully loaded st-nic.local/tabs.html (Room 110 — Liam Novak) and snowflix.tv.
+Lab Flag: PMN{EVERY_ROUTER_NEEDS_THE_WAY_BACK}
