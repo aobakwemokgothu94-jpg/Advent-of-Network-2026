@@ -1,0 +1,124 @@
+ 🎄 Advent of Networking 2026 — Day 22: Three More Rooms for the Artists
+
+**Platform:** PingMyNetwork (`pingmynetwork.com`)  
+**Challenge:** Advent of Networking 2026 — Day 22  
+**Topic:** VLANs, 802.1Q Trunking & Network Automation with Python (`Netmiko`)  
+**Flag:** `PMN{ONE_SCRIPT_THREE_SWITCHES}`
+
+---
+
+## 📋 Overview & Objective
+Three rooms across three different floors (`Room-109`, `Room-208`, and `Suite-310`) needed to be migrated from **VLAN 20** to **VLAN 40** so the artists could get online. Instead of manually configuring every floor switch individually, this lab combined core trunking updates with a Python (`netmiko`) automation script to push VLAN changes across multiple switches simultaneously.
+
+---
+
+## 🗺️ Network & Device Inventory
+
+| Room / Host | Connected Switch | Switch Management IP | Switch Port | Old VLAN | New VLAN | New Subnet / Gateway |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Room-109** | `SW-FLOOR1` | `10.0.99.21` | `Fa0/3` (`FastEthernet0/3`) | VLAN 20 | VLAN 40 | `10.0.40.0/24` (`10.0.40.1`) |
+| **Room-208** | `SW-FLOOR2` | `10.0.99.22` | `Fa0/3` (`FastEthernet0/3`) | VLAN 20 | VLAN 40 | `10.0.40.0/24` (`10.0.40.1`) |
+| **Suite-310** | `SW-FLOOR3` | `10.0.99.23` | `Fa0/7` (`FastEthernet0/7`) | VLAN 20 | VLAN 40 | `10.0.40.0/24` (`10.0.40.1`) |
+
+* **Core Switch:** `SW-CORE` (Trunk links to floor switches on `Fa0/4`, `Fa0/5`, and `Fa0/6`)
+* **Automation Workstation:** `IT-DESK` (`10.0.99.10`)
+* **Internal Inventory Portal:** `http://incident.ho`
+
+---
+
+## 🛠️ Step-by-Step Walkthrough
+
+### 1. Recon & Initial Verification
+* Checked `Room-109` network configuration via `ipconfig`:
+  * **Initial Default Gateway:** `10.0.20.1` (VLAN 20)
+* Audited switch ports using `show interfaces status`:
+  * `SW-FLOOR1`: `Room-109` mapped to **`Fa0/3`** (`Vlan 20`)
+  * `SW-FLOOR2`: `Room-208` mapped to **`Fa0/3`** (`Vlan 20`)
+  * `SW-FLOOR3`: `Suite-310` mapped to **`Fa0/7`** (`Vlan 20`)
+* Retrieved floor switch management IPs from `http://incident.ho`:
+  * `SW-FLOOR1`: `10.0.99.21`
+  * `SW-FLOOR2`: `10.0.99.22`
+  * `SW-FLOOR3`: `10.0.99.23`
+
+---
+
+### 2. Core Switch Trunk Configuration (`SW-CORE`)
+* Checked `SW-CORE` interfaces (`show interfaces status` & `show interfaces trunk`):
+  * Port to `SW-FLOOR1`: **`Fa0/4`**
+  * Initial allowed VLANs on trunks (`Fa0/4`–`Fa0/6`): **`10,20,30,99`**
+* Added **VLAN 40** across all three floor switch trunk ports simultaneously:
+  ```ios
+  SW-CORE> enable
+  SW-CORE# configure terminal
+  SW-CORE(config)# interface range fastEthernet0/4 - 6
+  SW-CORE(config-if-range)# switchport trunk allowed vlan add 40
+  SW-CORE(config-if-range)# end
+Use code with caution.
+• Verified with show interfaces trunk:
+	• Allowed VLANs on Fa0/4, Fa0/5, and Fa0/6 updated to 10,20,30,40,99.
+
+3. Python Switch Automation (artists.py on IT-DESK)
+
+Updated artists.py using netmiko (ConnectHandler) to connect via SSH to all three floor switches, create VLAN 40, assign each target access port to VLAN 40, and save the running configuration:
+python
+from netmiko import ConnectHandler
+
+# One line for each room: the IP address of its switch, then its port
+rooms = [
+    ["10.0.99.21", "FastEthernet0/3"], # Room-109 (SW-FLOOR1)
+    ["10.0.99.22", "FastEthernet0/3"], # Room-208 (SW-FLOOR2)
+    ["10.0.99.23", "FastEthernet0/7"], # Suite-310 (SW-FLOOR3)
+]
+
+for switch, port in rooms:
+    commands = [
+        "vlan 40",
+        "interface " + port,
+        "switchport access vlan 40",
+    ]
+    connection = ConnectHandler(
+        device_type="cisco_ios",
+        host=switch,
+        username="admin",
+        password="JingleBells",
+        secret="JingleBells",
+    )
+    connection.enable()
+    connection.send_config_set(commands)
+    connection.save_config()
+    connection.disconnect()
+    print(switch, port, "is in VLAN 40")
+Use code with caution.
+
+Script Output
+
+text
+10.0.99.21 FastEthernet0/3 is in VLAN 40
+10.0.99.22 FastEthernet0/3 is in VLAN 40
+10.0.99.23 FastEthernet0/7 is in VLAN 40
+Use code with caution.
+
+4. DHCP Lease Renewal & Validation
+
+• Waited ~30 seconds for Spanning Tree Protocol (STP) port transitions to complete on the floor switches.
+• Renewed DHCP leases on Room-109, Room-208, and Suite-310:cmd
+ipconfig /release
+ipconfig /renew
+Use code with caution.
+• Confirmed all three hosts migrated to the VLAN 40 subnet (10.0.40.0/24) with Default Gateway 10.0.40.1.
+
+✅ Lab Answers Summary
+
+• Default gateway of Room-109 (initial): 10.0.20.1
+• Port on SW-FLOOR1 with name Room-109: Fa0/3
+• VLAN column of Fa0/3 (initial): 20
+• Port on SW-CORE going to SW-FLOOR1: Fa0/4
+• VLANs allowed on Fa0/4 (initial): 10,20,30,99
+• VLANs allowed on Fa0/6 (updated): 10,20,30,40,99
+• Port script puts in VLAN 40 (initial): FastEthernet0/3
+• VLAN column of Fa0/3 after script: 40
+• IP address of SW-FLOOR3: 10.0.99.23
+• Port of SW-FLOOR2 with name Room-208: Fa0/3
+• Port of SW-FLOOR3 with name Suite-310: Fa0/7
+• Lines in Output after updating script: 3
+• Final Flag: PMN{ONE_SCRIPT_THREE_SWITCHES}
