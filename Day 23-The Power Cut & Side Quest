@@ -1,0 +1,283 @@
+Advent of Networking 2026 — Day 23: The Power Cut & Side Quest
+Copy-paste-ready README.md for The Power Cut and Day 23 Side Quest on Ping My Network.
+
+Part 1: Main Lesson — Day 23: The Power Cut
+Target: SW-FLOOR1 | Management IP: 10.0.99.21/24 | Gateway: 10.0.99.1 | Backup Server (SRV-NET): 10.0.30.10 | Secret: JingleBells
+
+VLANs: 10 (STAFF), 20 (GUESTS), 40 (ARTISTS), 99 (MGMT)
+
+Ports: Fa0/1 Room-102 (VLAN 20), Fa0/2 Room-105 (VLAN 20), Fa0/3 Room-109 (VLAN 40), Fa0/4 Housekeeping (VLAN 10), Fa0/5 Room-102-desk (VLAN 20), Fa0/6–Fa0/24 (VLAN 20), Gi0/1 SW-CORE (trunk)
+
+Flag: PMN{A_NEW_SWITCH_KNOWS_NOTHING}
+
+Terminal Preview (Main Lesson)
+Plaintext
+Room-105> ipconfig
+IPv4 Address: 169.254.48.228
+
+Switch> enable
+Switch# show interfaces status
+Ports with a name: 0 | Fa0/2 Vlan: 1
+
+Switch# configure terminal
+Switch(config)# hostname SW-FLOOR1
+Switch(config)# enable password JingleBells
+Switch(config)# vlan 10
+Switch(config-vlan)# name STAFF
+Switch(config-vlan)# vlan 20
+Switch(config-vlan)# name GUESTS
+Switch(config-vlan)# vlan 40
+Switch(config-vlan)# name ARTISTS
+Switch(config-vlan)# vlan 99
+Switch(config-vlan)# name MGMT
+Switch(config-vlan)# exit
+Switch# show vlan brief
+VLAN 99: MGMT | VLAN 20 ports: 0
+
+SW-FLOOR1(config)# interface GigabitEthernet0/1
+SW-FLOOR1(config-if)# description SW-CORE
+SW-FLOOR1(config-if)# switchport mode trunk
+SW-FLOOR1(config-if)# exit
+SW-FLOOR1# show interfaces trunk
+Gi0/1 Mode: on
+
+SW-FLOOR1(config)# interface range FastEthernet0/1 - 24
+SW-FLOOR1(config-if-range)# switchport mode access
+SW-FLOOR1(config-if-range)# switchport access vlan 20
+SW-FLOOR1(config-if-range)# spanning-tree portfast
+SW-FLOOR1(config-if-range)# exit
+
+Room-105> ipconfig /renew
+Default Gateway: 10.0.20.1
+
+Housekeeping> ipconfig
+Default Gateway: 10.0.10.1
+Browser error: ERR_NAME_NOT_RESOLVED
+SW-FLOOR1(config)# interface FastEthernet0/4
+SW-FLOOR1(config-if)# description Housekeeping
+SW-FLOOR1(config-if)# switchport access vlan 10
+SW-FLOOR1(config-if)# exit
+Housekeeping page (st-nic.local/housekeeping.html): Room 206 needed by 7:30 pm
+
+Room-109> ipconfig /renew
+Default Gateway: 10.0.20.1
+SW-FLOOR1(config)# interface FastEthernet0/3
+SW-FLOOR1(config-if)# description Room-109
+SW-FLOOR1(config-if)# switchport access vlan 40
+SW-FLOOR1(config-if)# exit
+Room-109> ipconfig /release && ipconfig /renew
+Default Gateway: 10.0.40.1
+
+SW-FLOOR1# ping 10.0.30.10
+Success rate: 0%
+SW-FLOOR1(config)# interface Vlan99
+SW-FLOOR1(config-if)# ip address 10.0.99.21 255.255.255.0
+SW-FLOOR1(config-if)# no shutdown
+SW-FLOOR1(config-if)# exit
+SW-FLOOR1(config)# ip default-gateway 10.0.99.1
+SW-FLOOR1(config)# end
+SW-FLOOR1# ping 10.0.30.10
+Success rate: 100%
+
+SW-FLOOR1# copy running-config startup-config
+SW-FLOOR1# copy running-config tftp:
+Address or name of remote host []? 10.0.30.10
+Destination filename [SW-FLOOR1-confg]?
+Part 2: Side Quest — Day 23: The Spare Switches
+Targets: 10.0.99.31 (sw-floor2.yaml -> SW-FLOOR2), 10.0.99.32 (sw-floor3.yaml -> SW-FLOOR3)
+
+Credentials: admin / JingleBells (enable secret: JingleBells)
+
+Flag: PMN{NO_SHEET_BY_HAND}
+
+sw-floor3.yaml
+YAML
+
+Tree
+
+Code
+hostname
+:
+SW-FLOOR3
+
+
+vlans
+:
+
+
+0
+:
+2 keys
+
+
+1
+:
+2 keys
+
+
+2
+:
+2 keys
+
+
+3
+:
+2 keys
+
+
+ports
+:
+
+
+0
+:
+3 keys
+
+
+1
+:
+3 keys
+
+
+2
+:
+3 keys
+
+trunk
+:
+GigabitEthernet0/1
+
+provision.py
+Python
+from netmiko import ConnectHandler
+import yaml
+
+spares = [
+    ["10.0.99.31", "sw-floor2.yaml"],
+    ["10.0.99.32", "sw-floor3.yaml"],
+]
+
+for switch, sheet_file in spares:
+    with open(sheet_file, "r", encoding="utf-8") as f:
+        sheet = yaml.safe_load(f) or {}
+
+    commands = []
+
+    if sheet.get("hostname"):
+        commands.append(f"hostname {sheet['hostname']}")
+
+    if sheet.get("enable_password"):
+        commands.append(f"enable password {sheet['enable_password']}")
+
+    vlans = sheet.get("vlans", [])
+    if isinstance(vlans, dict):
+        for vlan_id, name in vlans.items():
+            commands.extend([f"vlan {vlan_id}", f"name {name}", "exit"])
+    elif isinstance(vlans, list):
+        for v in vlans:
+            if isinstance(v, dict) and v.get("id") is not None:
+                commands.append(f"vlan {v['id']}")
+                if v.get("name"):
+                    commands.append(f"name {v['name']}")
+                commands.append("exit")
+
+    ports = sheet.get("ports", sheet.get("interfaces", []))
+    if isinstance(ports, dict):
+        port_entries = [
+            {"interface": k, **(v if isinstance(v, dict) else {"vlan": v})}
+            for k, v in ports.items()
+        ]
+    elif isinstance(ports, list):
+        port_entries = [p for p in ports if isinstance(p, dict)]
+    else:
+        port_entries = []
+
+    for p in port_entries:
+        iface = p.get("interface") or p.get("port")
+        if not iface:
+            continue
+        commands.append(f"interface {iface}")
+        desc = p.get("description") or p.get("name")
+        if desc:
+            commands.append(f"description {desc}")
+        if p.get("mode") == "trunk":
+            commands.append("switchport mode trunk")
+            if p.get("allowed_vlans"):
+                commands.append(f"switchport trunk allowed vlan {p['allowed_vlans']}")
+        else:
+            commands.append("switchport mode access")
+            if p.get("vlan") is not None:
+                commands.append(f"switchport access vlan {p['vlan']}")
+            if p.get("portfast", True):
+                commands.append("spanning-tree portfast")
+        commands.append("exit")
+
+    trunk = sheet.get("trunk")
+    if isinstance(trunk, str) and trunk.strip():
+        trunk_entries = [{"port": trunk.strip()}]
+    elif isinstance(trunk, dict):
+        trunk_entries = [trunk]
+    elif isinstance(trunk, list):
+        trunk_entries = [t for t in trunk if isinstance(t, dict)]
+    else:
+        trunk_entries = []
+
+    for t in trunk_entries:
+        iface = t.get("interface") or t.get("port")
+        if not iface:
+            continue
+        commands.append(f"interface {iface}")
+        if t.get("description"):
+            commands.append(f"description {t['description']}")
+        commands.append("switchport mode trunk")
+        if t.get("allowed_vlans"):
+            commands.append(f"switchport trunk allowed vlan {t['allowed_vlans']}")
+        commands.append("exit")
+
+    mgmt = sheet.get("management") or sheet.get("mgmt") or {}
+    if isinstance(mgmt, dict) and mgmt.get("ip"):
+        vlan_id = mgmt.get("vlan", 99)
+        mask = mgmt.get("mask", "255.255.255.0")
+        commands.extend([
+            f"interface Vlan{vlan_id}",
+            f"ip address {mgmt['ip']} {mask}",
+            "no shutdown",
+            "exit",
+        ])
+    gateway = sheet.get("default_gateway") or (mgmt.get("gateway") if isinstance(mgmt, dict) else None)
+    if gateway:
+        commands.append(f"ip default-gateway {gateway}")
+
+    connection = ConnectHandler(
+        device_type="cisco_ios",
+        host=switch,
+        username="admin",
+        password="JingleBells",
+        secret="JingleBells",
+    )
+    try:
+        connection.enable()
+        output = connection.send_config_set(commands)
+        connection.set_base_prompt()
+        save_output = connection.save_config()
+        print(switch, "is now", sheet.get("hostname", switch))
+        if "% Invalid input" in output or "% Incomplete command" in output:
+            print(f"[WARN] IOS error on {switch}:\n{output}")
+        print(save_output)
+    finally:
+        connection.disconnect()
+Terminal Preview (Side Quest)
+Plaintext
+Output
+provision.py
+
+10.0.99.31 is now SW-FLOOR2
+write mem
+Building configuration...
+[OK]
+SW-FLOOR2#
+10.0.99.32 is now SW-FLOOR3
+write mem
+Building configuration...
+[OK]
+SW-FLOOR3#
