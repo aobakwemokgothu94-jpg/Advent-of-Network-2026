@@ -1,0 +1,56 @@
+# 🎄 Advent of Networking 2026 — Day 24: Christmas Eve
+
+**Platform:** Ping My Network  
+**Focus:** Network Incident Response, VLAN Troubleshooting, Layer 2/3 Forensics & Cisco IOS Hardening  
+**Status:** ✅ Completed (5/5 Chapters)
+
+---
+
+## 📋 Scenario Overview
+On Christmas Eve, staff at **The St. NIC** hotel lost access to their internal staff portal (`st-nic.local`). An investigation was launched to diagnose the connectivity outage, restore normal VLAN operations on the lobby switch, trace the unauthorized configuration change back to its source, contain the rogue port, and harden device credentials.
+
+---
+
+## 🔍 Investigation & Resolution Walkthrough
+
+### 1. Initial Triage & Switch Discovery
+- **Symptom:** Reception PC failed DNS resolution (`ERR_NAME_NOT_RESOLVED`) and returned `Destination host unreachable` when pinging `10.0.10.1`.
+- **Root Cause:** On the lobby switch (renamed by the attacker to `HO-HO-HO`), all access ports (`Fa0/1`–`Fa0/24`) had been reassigned from VLAN 10 (`STAFF`) to VLAN 20 (`GUESTS`).
+
+### 2. Restoring Lobby Connectivity
+- Inspected the saved configuration (`show startup-config`) and confirmed the legitimate hostname (`SW-LOBBY`) and access VLAN (`10`).
+- Reassigned ports `Fa0/1` through `Fa0/24` back to VLAN 10 (`STAFF`) and restored the `SW-LOBBY` hostname, immediately bringing `st-nic.local` (`Arrivals`) back online.
+
+### 3. Log & Layer 2/3 Forensics
+- **Syslog Analysis (`SRV-NET`):** Identified an unauthorized VTY session modifying `SW-LOBBY` at **03:02** from IP address **`10.0.20.50`**.
+- **ARP Resolution (`R-INTERNET`):** Mapped `10.0.20.50` to MAC address **`a4c3.f024.1224`**.
+- **MAC Address Table Tracing (`SW-FLOOR1`):** Located `a4c3.f024.1224` on interface **`Fa0/5`**, labeled **`Room-102-desk`**.
+- **Guest Attribution:** Cross-referenced Room 102 on the hotel staff portal to identify guest **Sam Watanabe**.
+
+### 4. Containment & Switch Hardening
+- **Port Isolation:** Administratively shut down `FastEthernet0/5` on `SW-FLOOR1` (`disabled`) and saved the running configuration (`copy running-config startup-config`).
+- **Credential Hardening:** Replaced the plaintext `enable password Jinglebells` on `SW-LOBBY` with a salted MD5/Type-5 hashed `enable secret Nutcracker-24` and persisted the configuration.
+
+---
+
+## 🛠️ Key Cisco IOS Commands Used
+
+| Category | Command | Purpose |
+| :--- | :--- | :--- |
+| **Diagnostics** | `ping 10.0.10.1` | Verify Layer 3 reachability to the default gateway |
+| **VLAN Audit** | `show vlan brief` | Inspect port-to-VLAN assignments |
+| **Config Audit** | `show startup-config` / `show running-config` | Compare saved vs. active configurations |
+| **Remediation** | `interface range fa0/1 - 24` → `switchport access vlan 10` | Restore staff ports to the proper VLAN |
+| **Forensics** | `show ip arp` | Resolve attacker IP (`10.0.20.50`) to a MAC address |
+| **MAC Tracing** | `show mac address-table dynamic` | Trace the MAC address to physical switch port `Fa0/5` |
+| **Port Identification** | `show interfaces description` | Identify the physical room location of `Fa0/5` |
+| **Containment** | `interface FastEthernet0/5` → `shutdown` | Isolate the compromised guest room port |
+| **Hardening** | `enable secret <password>` / `no enable password` | Replace plaintext privileged password with a cryptographic hash |
+| **Persistence** | `copy running-config startup-config` | Save active changes to NVRAM |
+
+---
+
+## 💡 Key Takeaways
+- **VLAN Segmentation Matters:** Unauthorized VLAN hopping or port reassignment can completely isolate critical business endpoints while leaving physical links up.
+- **Centralized Syslog + ARP/MAC Correlation:** Combining syslog timestamps, router ARP tables, and switch CAM tables enables rapid physical port attribution during an incident.
+- **Never Use Plaintext Passwords:** Always use `enable secret` instead of `enable password` so privileged credentials are hashed in configuration files.
